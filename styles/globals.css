@@ -1,0 +1,487 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  color-scheme: light;
+  --ui-bg: #ffffff;
+  --ui-bg-muted: #fafafa;
+  --ui-surface: #ffffff;
+  --ui-ink: #18181b;
+  --ui-muted: #71717a;
+  --ui-line: #e4e4e7;
+  --ui-brand: #1e3a8a;
+  --ui-brand-soft: #eef2ff;
+  --ui-sidebar: #ffffff;
+  --ui-ease: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+html.dark {
+  color-scheme: dark;
+  --ui-bg: #09090b;
+  --ui-bg-muted: #18181b;
+  --ui-surface: #18181b;
+  --ui-ink: #fafafa;
+  --ui-muted: #a1a1aa;
+  --ui-line: #27272a;
+  --ui-brand: #60a5fa;
+  --ui-brand-soft: rgb(30 58 138 / 0.28);
+  --ui-sidebar: #09090b;
+}
+
+html {
+  /* Mobile stays at browser default (~16px). Desktop bumps below. */
+  font-size: 16px;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
+/* Tablet / laptop: slightly larger type */
+@media (min-width: 768px) {
+  html {
+    font-size: 17.5px;
+  }
+}
+
+/* Desktop monitors: more readable body text */
+@media (min-width: 1024px) {
+  html {
+    font-size: 18.5px;
+  }
+}
+
+html,
+body {
+  margin: 0;
+  min-height: 100%;
+  color: var(--ui-ink);
+  font-family: Anuphan, Sora, "Noto Sans Thai", ui-sans-serif, system-ui, sans-serif;
+  background-color: var(--ui-bg);
+  background-image: none;
+  overflow-x: clip;
+}
+
+html {
+  /* Keep in-page jumps clear of the sticky header. */
+  scroll-padding-top: 7.5rem;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+img,
+svg,
+video,
+canvas {
+  max-width: 100%;
+}
+
+/* Touch-friendly tap targets on coarse pointers */
+@media (pointer: coarse) {
+  .ui-btn-primary,
+  .ui-btn-secondary {
+    min-height: 44px;
+  }
+}
+
+h1,
+h2,
+h3,
+.font-display {
+  font-family: Sora, Anuphan, ui-sans-serif, system-ui, sans-serif;
+  letter-spacing: -0.02em;
+}
+
+/* —— Motion system (keep tidy; honor reduced motion) —— */
+@keyframes fade-up {
+  from { opacity: 0; transform: translateY(14px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes scale-in {
+  from { opacity: 0; transform: scale(0.96) translateY(10px); }
+  to { opacity: 1; transform: scale(1) translateY(0); }
+}
+@keyframes slide-up {
+  from { opacity: 0; transform: translateY(24px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes slide-right {
+  from { opacity: 0; transform: translateX(16px); }
+  to { opacity: 1; transform: translateX(0); }
+}
+
+@layer utilities {
+  .ui-enter {
+    animation: fade-up 0.45s var(--ui-ease) both;
+  }
+  .ui-enter-fast {
+    animation: fade-in 0.28s ease-out both;
+  }
+  .ui-enter-scale {
+    animation: scale-in 0.4s var(--ui-ease) both;
+  }
+  .ui-page {
+    animation: fade-up 0.4s var(--ui-ease) both;
+  }
+  .ui-stagger > * {
+    animation: fade-up 0.45s var(--ui-ease) both;
+  }
+  .ui-stagger > *:nth-child(1) { animation-delay: 0.02s; }
+  .ui-stagger > *:nth-child(2) { animation-delay: 0.07s; }
+  .ui-stagger > *:nth-child(3) { animation-delay: 0.12s; }
+  .ui-stagger > *:nth-child(4) { animation-delay: 0.17s; }
+  .ui-stagger > *:nth-child(5) { animation-delay: 0.22s; }
+  .ui-stagger > *:nth-child(6) { animation-delay: 0.27s; }
+  .ui-stagger > *:nth-child(7) { animation-delay: 0.32s; }
+  .ui-stagger > *:nth-child(8) { animation-delay: 0.37s; }
+
+  /* Popup: panel first, then children line-by-line */
+  .ui-reveal-lines > * {
+    animation: fade-up 0.38s var(--ui-ease) both;
+  }
+  .ui-reveal-lines > *:nth-child(1) { animation-delay: 0.10s; }
+  .ui-reveal-lines > *:nth-child(2) { animation-delay: 0.16s; }
+  .ui-reveal-lines > *:nth-child(3) { animation-delay: 0.22s; }
+  .ui-reveal-lines > *:nth-child(4) { animation-delay: 0.28s; }
+  .ui-reveal-lines > *:nth-child(5) { animation-delay: 0.34s; }
+  .ui-reveal-lines > *:nth-child(6) { animation-delay: 0.40s; }
+  .ui-reveal-lines > *:nth-child(7) { animation-delay: 0.46s; }
+  .ui-reveal-lines > *:nth-child(8) { animation-delay: 0.52s; }
+  .ui-reveal-lines > *:nth-child(9) { animation-delay: 0.58s; }
+  .ui-reveal-lines > *:nth-child(10) { animation-delay: 0.64s; }
+  .ui-reveal-lines > *:nth-child(11) { animation-delay: 0.70s; }
+  .ui-reveal-lines > *:nth-child(12) { animation-delay: 0.76s; }
+  .ui-reveal-lines > *:nth-child(13) { animation-delay: 0.82s; }
+  .ui-reveal-lines > *:nth-child(14) { animation-delay: 0.88s; }
+  .ui-reveal-lines > *:nth-child(15) { animation-delay: 0.94s; }
+  .ui-reveal-lines > *:nth-child(16) { animation-delay: 1.00s; }
+
+  .ui-line-reveal {
+    animation: fade-up 0.36s var(--ui-ease) both;
+    animation-delay: calc(0.12s + (var(--reveal-i, 0) * 0.07s));
+  }
+
+  .ui-modal-backdrop {
+    animation: fade-in 0.28s ease-out both;
+  }
+  .ui-modal-panel {
+    animation: scale-in 0.42s var(--ui-ease) both;
+  }
+  .ui-sheet-panel {
+    animation: slide-up 0.38s var(--ui-ease) both;
+  }
+  .ui-drawer-panel {
+    animation: slide-right 0.35s var(--ui-ease) both;
+  }
+  .ui-drawer-responsive {
+    animation: slide-up 0.38s var(--ui-ease) both;
+  }
+  .ui-toast {
+    animation: slide-right 0.35s var(--ui-ease) both;
+  }
+  .ui-bar-enter {
+    animation: slide-up 0.4s var(--ui-ease) both;
+  }
+
+  .ui-surface {
+    @apply rounded-lg border border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-900;
+  }
+  .ui-surface-hover {
+    @apply transition-colors duration-150 hover:border-zinc-300 dark:hover:border-zinc-700;
+  }
+  .ui-btn {
+    @apply transition-all duration-150 ease-in-out active:scale-[0.98];
+  }
+  .ui-btn-primary {
+    @apply rounded-md bg-brand px-3.5 py-2 text-sm font-semibold text-white shadow-sm transition-all duration-150 hover:bg-brand-dark active:scale-[0.98] dark:bg-blue-600 dark:hover:bg-blue-500;
+  }
+  .ui-btn-secondary {
+    @apply rounded-md border border-zinc-200 bg-white px-3.5 py-2 text-sm font-medium text-zinc-700 transition-all duration-150 hover:border-zinc-300 hover:bg-zinc-50 active:scale-[0.98] dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:bg-zinc-800;
+  }
+  .ui-metric {
+    @apply min-w-0;
+  }
+  .ui-metric-value {
+    @apply font-display text-xl font-semibold tracking-tight tabular-nums text-zinc-900 dark:text-zinc-50;
+  }
+  .ui-metric-label {
+    @apply text-[0.6875rem] font-semibold uppercase tracking-wider text-zinc-400;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ui-enter,
+  .ui-enter-fast,
+  .ui-enter-scale,
+  .ui-page,
+  .ui-stagger > *,
+  .ui-reveal-lines > *,
+  .ui-line-reveal,
+  .ui-modal-backdrop,
+  .ui-modal-panel,
+  .ui-sheet-panel,
+  .ui-drawer-panel,
+  .ui-drawer-responsive,
+  .ui-bar-enter,
+  .ui-toast {
+    animation: none !important;
+  }
+  .ui-surface-hover {
+    transform: none !important;
+  }
+}
+
+@media (max-width: 767px) {
+  .ui-modal-panel {
+    animation: slide-up 0.38s var(--ui-ease) both;
+  }
+}
+
+@media (min-width: 768px) {
+  .ui-drawer-responsive {
+    animation: slide-right 0.35s var(--ui-ease) both;
+  }
+}
+
+/* Safe-area padding for notched phones */
+.pb-safe {
+  padding-bottom: max(0.75rem, env(safe-area-inset-bottom, 0px));
+}
+
+.pt-safe {
+  padding-top: max(0px, env(safe-area-inset-top, 0px));
+}
+
+/* Thin scrollbars for desktop overflow grids */
+.scrollbar-thin {
+  scrollbar-width: thin;
+  scrollbar-color: rgb(161 161 170 / 0.6) transparent;
+}
+.scrollbar-thin::-webkit-scrollbar {
+  height: 6px;
+  width: 6px;
+}
+.scrollbar-thin::-webkit-scrollbar-thumb {
+  background: rgb(161 161 170 / 0.55);
+  border-radius: 999px;
+}
+
+/* Full-width timetable CSS grid */
+.timetable-grid {
+  width: 100%;
+  min-width: 0;
+}
+
+.timetable-cell {
+  min-width: 0;
+}
+
+/* Lunch row — light in day mode, muted in dark mode */
+.break-slot {
+  background-color: #fff;
+  background-image: none;
+  border-color: rgb(228 228 231);
+  border-style: solid;
+  border-width: 0 0 1px 0;
+  color: #18181b;
+  font-weight: 500;
+}
+
+html.dark .break-slot {
+  background-color: rgb(39 39 42);
+  border-color: rgb(63 63 70);
+  color: #fafafa;
+}
+
+/* —— Official academic print stylesheet —— */
+@media print {
+  @page {
+    size: A4 landscape;
+    margin: 8mm;
+  }
+
+  html,
+  body {
+    background: #fff !important;
+    color: #000 !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  .app-shell-nav,
+  .app-sidebar,
+  .no-print,
+  .step-indicator,
+  input,
+  select,
+  [role="tablist"],
+  button.no-print {
+    display: none !important;
+  }
+
+  /* Hide interactive chrome; keep timetable slot cards */
+  .print-schedule header button,
+  .print-schedule section:not(.print-grid) {
+    display: none !important;
+  }
+
+  .print-root,
+  .app-frame,
+  .ui-page {
+    height: auto !important;
+    min-height: 0 !important;
+    max-height: none !important;
+    overflow: visible !important;
+  }
+
+  .app-shell-nav {
+    position: static !important;
+  }
+
+  .print-root {
+    max-width: none !important;
+    padding: 0 !important;
+    background: #fff !important;
+  }
+
+  .print-only-title {
+    display: none !important;
+  }
+
+  .print-document-header {
+    display: block !important;
+    margin: 0 0 10px;
+    text-align: center;
+    border-bottom: 2.5px solid #000;
+    padding-bottom: 8px;
+    color: #000 !important;
+  }
+
+  .print-document-header .print-doc-kicker {
+    display: block;
+    margin: 0 0 2px;
+    font-size: 9pt;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: #000 !important;
+  }
+
+  .print-document-header .print-institution-name {
+    display: block;
+    font-size: 16pt;
+    font-weight: 700;
+    letter-spacing: -0.01em;
+    color: #000 !important;
+  }
+
+  .print-document-header .print-semester-label {
+    display: block;
+    margin-top: 2px;
+    font-size: 11pt;
+    font-weight: 600;
+    color: #000 !important;
+  }
+
+  .print-document-header .print-doc-subtitle {
+    display: block;
+    margin-top: 4px;
+    font-size: 12pt;
+    font-weight: 700;
+    color: #000 !important;
+  }
+
+  .print-document-header .print-doc-meta {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 4px 14px;
+    margin-top: 6px;
+    font-size: 8.5pt;
+    font-weight: 500;
+    color: #000 !important;
+  }
+
+  .print-institution-header {
+    display: none !important;
+  }
+
+  .print-grid {
+    border: none !important;
+    border-radius: 0 !important;
+    overflow: visible !important;
+  }
+
+  .print-grid > div:first-child {
+    border-bottom: 1px solid #000 !important;
+    padding: 4px 0 !important;
+  }
+
+  .print-schedule table,
+  .print-schedule .timetable-grid {
+    width: 100% !important;
+    border-collapse: collapse !important;
+    font-size: 8pt !important;
+    color: #000 !important;
+    gap: 0 !important;
+    background: #fff !important;
+  }
+
+  .print-schedule th,
+  .print-schedule td,
+  .print-schedule .timetable-grid > div {
+    border: 1px solid #000 !important;
+    background: #fff !important;
+    color: #000 !important;
+    padding: 3px 4px !important;
+    vertical-align: top;
+  }
+
+  .print-schedule thead th {
+    background: #f0f0f0 !important;
+    font-weight: 700 !important;
+    text-align: center;
+  }
+
+  .print-schedule td button,
+  .print-schedule .print-grid button,
+  .print-schedule .timetable-cell button {
+    display: block !important;
+    width: 100%;
+    height: auto !important;
+    border: 1px solid #000 !important;
+    background: #fff !important;
+    color: #000 !important;
+    box-shadow: none !important;
+    border-radius: 0 !important;
+    padding: 3px 4px !important;
+    min-height: 0 !important;
+    break-inside: avoid;
+  }
+
+  .print-schedule td button *,
+  .print-schedule .timetable-cell button * {
+    color: #000 !important;
+  }
+
+  .print-schedule .break-slot {
+    background: #fff !important;
+    background-image: none !important;
+    border: 1px solid #000 !important;
+    color: #000 !important;
+    text-align: center;
+  }
+
+  .print-schedule .break-slot * {
+    color: #000 !important;
+  }
+
+  .print-schedule svg {
+    display: none !important;
+  }
+}

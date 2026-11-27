@@ -1,0 +1,25 @@
+    entity,id,name,maxHoursPerDay,maxHoursPerWeek,unavailableSlots,code,periodsPerWeek,requiredRoomType,assignedTeacherId,classGroupId,lockedSlots,type,capacity,groupName,studentCount,department,parallelGroupIds,day,period,startTime,endTime
+teacher,T01,,6,20,,,,,,,,,,,,,,,,,
+teacher,T01,ครูสมชาย (รหัสซ้ำ),6,20,,,,,,,,,,,,,,,,,
+teacher,T02,ครูสมหญิง,6,abc,,,,,,,,,,,,,,,,,
+teacher,T03,ครูวิชัย,6,18,BAD_SLOT,,,,,,,,,,,,,,,,
+teacher,T04,ครูตัวอย่างถูกต้อง,6,24,,,,,,,,,,,,,,,,,
+room,R01,,,,,,,,,,,THEORY,40,,,,,,,,
+room,R02,ห้อง 102,,,,,,,,,,WRONGTYPE,30,,,,,,,,
+room,R03,ห้อง 103,,,,,,,,,,LAB,0,,,,,,,,
+room,R04,ห้องถูกต้อง,,,,,,,,,,THEORY,40,,,,,,,,
+classGroup,G01,,,,,,,,,,,,,,25,IT,,,,,
+classGroup,G02,,,,,,,,,,,,,สทลส.12,-5,IT,,,,,
+classGroup,G03,,,,,,,,,,,,,สทลส.21,22,IT,,,,,
+subject,S01,วิชาขาดครู,,,,CS101,4,THEORY,,G03,,,,,,,,,,,
+subject,S02,,,,,CS102,4,THEORY,T04,G03,,,,,,,,,,,
+subject,S03,วิชาชั่วโมงผิด,,,,CS103,0,LAB,T04,G03,,,,,,,,,,,
+subject,S03,วิชาซ้ำรหัส,,,,CS104,2,THEORY,T04,G03,,,,,,,,,,,
+subject,S04,วิชาถูกต้อง,,,,CS200,2,THEORY,T04,G03,,,,,,,,,,,
+timeSlot,,,,,,,,,,,,,,,,,,MON,1,08:15,09:15
+timeSlot,,,,,,,,,,,,,,,,,,TUE,2,09:15,badtime
+timeSlot,,,,,,,,,,,,,,,,,,MON,2,09:15,10:15
+teacher,T05,ครูภาระงานเกิน,6,2,,,,,,,,,,,,,,,,,
+classGroup,G04,,,,,,,,,,,,,สทลส.31,60,IT,,,,,
+subject,S05,วิชาครูเกินภาระ,,,,CS300,4,THEORY,T05,G03,,,,,,,,,,,
+subject,S06,วิชากลุ่มใหญ่,,,,CS301,2,THEORY,T04,G04,,,,,,,,,,,
