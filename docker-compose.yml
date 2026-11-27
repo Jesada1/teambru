@@ -1,36 +1,56 @@
 services:
+  # PostgreSQL for saved schedule runs (judges can inspect it with `npm run db:studio`
+  # or via the in-app /db page). Data persists in the named volume `pgdata`.
+  db:
+    image: postgres:16-alpine
+    container_name: teambru-postgres
+    environment:
+      POSTGRES_USER: teambru
+      POSTGRES_PASSWORD: teambru
+      POSTGRES_DB: teambru
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U teambru -d teambru"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
   timetable:
     build:
       context: .
       dockerfile: Dockerfile
     image: teambru-timetable:offline
     container_name: teambru-timetable
+    depends_on:
+      db:
+        condition: service_healthy
     ports:
       - "3000:3000"
     environment:
-      # Fully offline / air-gapped operation
+      # Fully offline / air-gapped operation (solver runs in the browser)
       NODE_ENV: production
       OFFLINE_MODE: "true"
       NEXT_PUBLIC_OFFLINE_MODE: "true"
       NEXT_TELEMETRY_DISABLED: "1"
       PORT: "3000"
       HOSTNAME: "0.0.0.0"
-      # Local SQLite path (no remote Postgres required)
-      DATABASE_URL: "file:./data/offline.db"
+      # Local PostgreSQL service inside the compose network
+      DATABASE_URL: "postgresql://teambru:teambru@db:5432/teambru?schema=public"
       # Explicitly disable any outbound integrations
       NO_PROXY: "*"
       HTTP_PROXY: ""
       HTTPS_PROXY: ""
-    volumes:
-      # Persist optional local DB / exports inside the container FS
-      - timetable-data:/app/data
     restart: unless-stopped
     # No external network dependencies for the CSP engine
     networks:
       - offline_net
 
 volumes:
-  timetable-data:
+  pgdata:
 
 networks:
   offline_net:

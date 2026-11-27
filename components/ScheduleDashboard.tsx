@@ -14,6 +14,7 @@ import {
   CalendarX,
   CheckCircle2,
   Coffee,
+  Database,
   FileSpreadsheet,
   Info,
   MapPin,
@@ -89,6 +90,9 @@ export type ScheduleDashboardProps = {
     viewMode?: ScheduleViewMode;
     entityId?: string;
   }) => void | Promise<void>;
+  /** Saves the current run to PostgreSQL (POST /api/schedule/runs). */
+  onSaveToDatabase?: () => void | Promise<void>;
+  savingToDatabase?: boolean;
   onReset?: () => void;
   onResultChange?: (result: ScheduleResult) => void;
 };
@@ -388,6 +392,8 @@ export function ScheduleDashboard({
   input,
   onExportPdf,
   onExportExcel,
+  onSaveToDatabase,
+  savingToDatabase = false,
   onReset,
   onResultChange,
 }: ScheduleDashboardProps) {
@@ -1862,6 +1868,17 @@ export function ScheduleDashboard({
               >
                 <CalendarX className="mr-2 h-4 w-4 shrink-0" />
                 {t("judge.availability")}
+              </button>
+            ) : null}
+            {onSaveToDatabase ? (
+              <button
+                type="button"
+                onClick={() => void onSaveToDatabase()}
+                disabled={!permissions.canExport || savingToDatabase}
+                className="hidden min-h-[44px] items-center rounded-md border border-sky-500/30 bg-sky-500/10 px-3 py-1.5 text-sm font-medium text-sky-900 transition-transform duration-150 hover:bg-sky-500/15 active:scale-95 disabled:cursor-not-allowed disabled:opacity-40 md:inline-flex dark:text-sky-100"
+              >
+                <Database className="mr-2 h-4 w-4 shrink-0" />
+                {savingToDatabase ? t("dash.saveDbBusy") : t("dash.saveDb")}
               </button>
             ) : null}
             <button

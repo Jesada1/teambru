@@ -3,3 +3,7 @@ node_modules
 .vercel
 .env*.local
 tsconfig.tsbuildinfo
+
+# Local secrets (DATABASE_URL etc.)
+.env
+

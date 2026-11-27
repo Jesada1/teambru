@@ -61,6 +61,7 @@ function AppShell() {
   const [seed, setSeed] = useState<number>(42);
   const [customSeed, setCustomSeed] = useState("42");
   const [busy, setBusy] = useState(false);
+  const [dbSaving, setDbSaving] = useState(false);
   const [busyProgress, setBusyProgress] = useState(0);
   const [hasPreviewData, setHasPreviewData] = useState(false);
   const [hasPreviewErrors, setHasPreviewErrors] = useState(false);
@@ -176,6 +177,32 @@ function AppShell() {
     },
     [scheduleResult, scheduleInput, pushToast, t]
   );
+
+  const saveToDatabase = useCallback(async () => {
+    if (!scheduleResult || !scheduleInput) return;
+    setDbSaving(true);
+    try {
+      const res = await fetch("/api/schedule/runs", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ input: scheduleInput, result: scheduleResult }),
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        runId?: string;
+        error?: string;
+      };
+      if (!res.ok || !data.ok || !data.runId) {
+        pushToast(data.error ?? t("toast.dbSaveFail"), "error");
+        return;
+      }
+      pushToast(t("toast.dbSaveOk", { id: data.runId.slice(-8) }), "success");
+    } catch {
+      pushToast(t("toast.dbSaveFail"), "error");
+    } finally {
+      setDbSaving(false);
+    }
+  }, [scheduleResult, scheduleInput, pushToast, t]);
 
   const applySeedInput = useCallback(() => {
     const parsed = Number.parseInt(customSeed, 10);
@@ -417,6 +444,8 @@ function AppShell() {
                 input={scheduleInput}
                 onExportExcel={exportExcel}
                 onExportPdf={exportPdf}
+                onSaveToDatabase={saveToDatabase}
+                savingToDatabase={dbSaving}
                 onReset={permissions.canUpload ? resetToUpload : undefined}
                 onResultChange={setScheduleResult}
               />

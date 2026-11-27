@@ -43,8 +43,8 @@ ENV NODE_ENV=production \
     PORT=3000 \
     HOSTNAME=0.0.0.0 \
     # No external API / CDN dependency for the scheduling engine
-    NEXT_PUBLIC_OFFLINE_MODE=true \
-    DATABASE_URL="file:./data/offline.db"
+    NEXT_PUBLIC_OFFLINE_MODE=true
+# DATABASE_URL is injected by docker-compose (PostgreSQL service "db")
 
 RUN apk add --no-cache libc6-compat \
   && addgroup -S nodejs \

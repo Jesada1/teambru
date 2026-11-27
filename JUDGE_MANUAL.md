@@ -18,3 +18,17 @@
    - ดูบล็อกเปรียบเทียบระหว่าง **CSP Engine vs Naive Greedy Algorithm** แสดงตัวเลขจริงของระยะเวลาประมวลผล (ms) และจำนวนข้อขัดแย้ง (Conflicts)
 4. **การส่งออกเอกสาร (Native PDF):**
    - กดปุ่ม "ดาวน์โหลด PDF" เพื่อรับไฟล์ `Timetable_Schedule_2026.pdf` พร้อมหัวเอกสารทางการ
+5. **ฐานข้อมูล PostgreSQL (Prisma 7):**
+   - กดปุ่ม "บันทึกลงฐานข้อมูล" ในหน้าแดชบอร์ด ระบบจะบันทึกการรันตาราง คาบที่จัดได้ และข้อขัดแย้งลงฐานข้อมูล
+   - เปิดหน้า `/db` (เช่น https://team-bru-seven.vercel.app/db หรือ http://localhost:3000/db) เพื่อดูสถานะการเชื่อมต่อ จำนวนแถวในแต่ละตาราง และการรันล่าสุด 10 รายการ
+   - ดูตารางแบบละเอียดได้ด้วย `npm run db:studio` แล้วเปิด http://localhost:5555
+
+### วิธีรันฐานข้อมูลบนเครื่องตนเอง (ต้องมี Docker Desktop)
+```bash
+npm install
+docker compose up -d db        # เริ่ม PostgreSQL 16 ที่พอร์ต 5432
+copy .env.example .env         # ค่า DATABASE_URL ใช้ได้เลย (macOS/Linux: cp)
+npm run db:migrate             # สร้างตารางตาม prisma/migrations
+npm run dev                    # เปิด http://localhost:3000
+```
+หมายเหตุ: หากเปิดเว็บ Live บน Vercel ฐานข้อมูลจะแสดงสถานะ "ยังไม่ตั้งค่า DATABASE_URL" จนกว่าทีมจะเชื่อมฐานข้อมูลบนคลาวด์
