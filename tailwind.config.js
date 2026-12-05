@@ -11,16 +11,18 @@ module.exports = {
     extend: {
       colors: {
         brand: {
-          DEFAULT: "#1E3A8A",
-          dark: "#172554",
-          mid: "#1D4ED8",
+          /* Light dashboard blue accent */
+          DEFAULT: "#2563EB",
+          dark: "#1D4ED8",
+          mid: "#3B82F6",
           soft: "#EFF6FF",
-          ink: "#0B1220",
+          ink: "#171717",
+          accent: "#1D4ED8",
         },
       },
       fontFamily: {
         display: [
-          "Sora",
+          "Lexend",
           "Anuphan",
           "ui-sans-serif",
           "system-ui",
@@ -28,7 +30,7 @@ module.exports = {
         ],
         sans: [
           "Anuphan",
-          "Sora",
+          "Source Sans 3",
           "Noto Sans Thai",
           "ui-sans-serif",
           "system-ui",
@@ -36,13 +38,14 @@ module.exports = {
         ],
       },
       boxShadow: {
-        soft: "0 1px 2px rgb(24 24 27 / 0.04)",
-        lift: "0 4px 16px rgb(24 24 27 / 0.06)",
-        glow: "0 0 0 1px rgb(30 58 138 / 0.12)",
+        /* Flat design: borders over soft elevation */
+        soft: "none",
+        lift: "none",
+        glow: "none",
       },
       keyframes: {
         "fade-up": {
-          "0%": { opacity: "0", transform: "translateY(14px)" },
+          "0%": { opacity: "0", transform: "translateY(10px)" },
           "100%": { opacity: "1", transform: "translateY(0)" },
         },
         "fade-in": {
@@ -50,15 +53,15 @@ module.exports = {
           "100%": { opacity: "1" },
         },
         "scale-in": {
-          "0%": { opacity: "0", transform: "scale(0.96) translateY(10px)" },
-          "100%": { opacity: "1", transform: "scale(1) translateY(0)" },
+          "0%": { opacity: "0", transform: "translateY(8px)" },
+          "100%": { opacity: "1", transform: "translateY(0)" },
         },
         "slide-up": {
-          "0%": { opacity: "0", transform: "translateY(24px)" },
+          "0%": { opacity: "0", transform: "translateY(16px)" },
           "100%": { opacity: "1", transform: "translateY(0)" },
         },
         "slide-right": {
-          "0%": { opacity: "0", transform: "translateX(16px)" },
+          "0%": { opacity: "0", transform: "translateX(12px)" },
           "100%": { opacity: "1", transform: "translateX(0)" },
         },
         "progress-indeterminate": {
@@ -67,16 +70,20 @@ module.exports = {
         },
       },
       animation: {
-        "fade-up": "fade-up 0.45s cubic-bezier(0.22, 1, 0.36, 1) both",
-        "fade-in": "fade-in 0.35s ease-out both",
-        "scale-in": "scale-in 0.4s cubic-bezier(0.22, 1, 0.36, 1) both",
-        "slide-up": "slide-up 0.4s cubic-bezier(0.22, 1, 0.36, 1) both",
-        "slide-right": "slide-right 0.35s cubic-bezier(0.22, 1, 0.36, 1) both",
+        "fade-up": "fade-up 0.35s ease-out both",
+        "fade-in": "fade-in 0.28s ease-out both",
+        "scale-in": "scale-in 0.32s ease-out both",
+        "slide-up": "slide-up 0.32s ease-out both",
+        "slide-right": "slide-right 0.28s ease-out both",
         "progress-indeterminate":
           "progress-indeterminate 1.2s ease-in-out infinite",
       },
       transitionTimingFunction: {
-        soft: "cubic-bezier(0.22, 1, 0.36, 1)",
+        soft: "ease-out",
+      },
+      borderRadius: {
+        xl: "0.5rem",
+        "2xl": "0.625rem",
       },
     },
   },

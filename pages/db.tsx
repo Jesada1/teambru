@@ -7,7 +7,7 @@ const DatabasePage = dynamic(
   {
     ssr: false,
     loading: () => (
-      <div className="flex min-h-screen items-center justify-center bg-zinc-50 text-sm font-medium text-zinc-600">
+      <div className="flex min-h-screen items-center justify-center bg-zinc-50 text-sm font-medium text-zinc-600 dark:bg-zinc-950 dark:text-zinc-400">
         Loading database status…
       </div>
     ),

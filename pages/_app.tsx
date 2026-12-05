@@ -1,4 +1,5 @@
 import Head from "next/head";
+import { MotionRoot } from "../components/MotionRoot";
 import "../styles/globals.css";
 import "../styles/print.css";
 
@@ -23,6 +24,7 @@ export default function App({
         />
         <meta name="theme-color" content="#ffffff" />
       </Head>
+      <MotionRoot />
       <Component {...pageProps} />
     </>
   );

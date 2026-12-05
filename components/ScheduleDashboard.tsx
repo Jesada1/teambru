@@ -7,9 +7,10 @@ import {
   useMemo,
   useRef,
   useState,
+  type AnimationEvent,
 } from "react";
+import { createPortal } from "react-dom";
 import {
-  ArrowLeftRight,
   Bot,
   CalendarX,
   CheckCircle2,
@@ -39,10 +40,7 @@ import { SolveLoadingOverlay } from "./SolveLoadingOverlay";
 import { useLanguage } from "../context/LanguageContext";
 import { useToast } from "../context/ToastContext";
 import { checkFeasibility } from "../engine/feasibility";
-import {
-  checkHardConstraints,
-  recomputeScheduleMetrics,
-} from "../engine/solver";
+import { recomputeScheduleMetrics } from "../engine/solver";
 import { teacherLoadRows } from "../lib/teacherLoad";
 import {
   runAlgorithmComparison,
@@ -55,9 +53,9 @@ import {
   handleExportCsv,
   type ExportMeta,
 } from "../lib/exportSchedule";
+import { lunchRangeLabel, morningAfternoonPeriods } from "../lib/timeProfiles";
 import type {
   ClassGroup,
-  ConstraintCode,
   DayOfWeek,
   Room,
   RoomType,
@@ -107,13 +105,6 @@ const DAY_KEYS: Record<DayOfWeek, TranslationKey> = {
   FRI: "dash.day.FRI",
 };
 
-const DAY_SHORT_KEYS: Record<DayOfWeek, TranslationKey> = {
-  MON: "dash.dayShort.MON",
-  TUE: "dash.dayShort.TUE",
-  WED: "dash.dayShort.WED",
-  THU: "dash.dayShort.THU",
-  FRI: "dash.dayShort.FRI",
-};
 
 const ROOM_TYPE_STYLE: Record<RoomType, string> = {
   THEORY:
@@ -185,73 +176,6 @@ function isBreakPeriod(timeSlots: TimeSlot[], period: number): boolean {
   const lunchStart = 12 * 60 + 15;
   const lunchEnd = 13 * 60 + 15;
   return start >= lunchStart && end <= lunchEnd;
-}
-
-type TimetableDisplayRow =
-  | { type: "period"; period: number; rowIndex: number }
-  | {
-      type: "break";
-      periods: number[];
-      rowIndex: number;
-      startTime: string;
-      endTime: string;
-    };
-
-/** Collapse lunch slots + insert a visual gap when morning → afternoon jumps */
-function buildDisplayRows(
-  periods: number[],
-  timeSlots: TimeSlot[]
-): TimetableDisplayRow[] {
-  const rows: TimetableDisplayRow[] = [];
-  let rowIndex = 0;
-  let i = 0;
-  while (i < periods.length) {
-    const period = periods[i]!;
-    if (isBreakPeriod(timeSlots, period)) {
-      const run: number[] = [period];
-      while (
-        i + 1 < periods.length &&
-        isBreakPeriod(timeSlots, periods[i + 1]!)
-      ) {
-        i += 1;
-        run.push(periods[i]!);
-      }
-      const first = timeSlots.find((s) => s.period === run[0]);
-      const last = timeSlots.find((s) => s.period === run[run.length - 1]);
-      rows.push({
-        type: "break",
-        periods: run,
-        rowIndex,
-        startTime: first?.startTime ?? "12:15",
-        endTime: last?.endTime ?? "13:15",
-      });
-      rowIndex += 1;
-    } else {
-      rows.push({ type: "period", period, rowIndex });
-      rowIndex += 1;
-
-      const nextPeriod = periods[i + 1];
-      if (nextPeriod != null && !isBreakPeriod(timeSlots, nextPeriod)) {
-        const curSlot = timeSlots.find((s) => s.period === period);
-        const nextSlot = timeSlots.find((s) => s.period === nextPeriod);
-        const curEnd = curSlot ? toMinutes(curSlot.endTime) : -1;
-        const nextStart = nextSlot ? toMinutes(nextSlot.startTime) : -1;
-        // Morning ends ≤12:30 and afternoon starts ≥13:00 → show lunch strip
-        if (curEnd >= 0 && nextStart >= 0 && curEnd <= 12 * 60 + 30 && nextStart >= 13 * 60) {
-          rows.push({
-            type: "break",
-            periods: [],
-            rowIndex,
-            startTime: curSlot?.endTime ?? "12:15",
-            endTime: nextSlot?.startTime ?? "13:15",
-          });
-          rowIndex += 1;
-        }
-      }
-    }
-    i += 1;
-  }
-  return rows;
 }
 
 function sameLessonBlock(a: ScheduleAssignment, b: ScheduleAssignment): boolean {
@@ -372,21 +296,6 @@ function InfoTip({ text }: { text: string }) {
   );
 }
 
-const CONFLICT_KEYS: Partial<Record<ConstraintCode, TranslationKey>> = {
-  H1: "dash.conflict.H1",
-  H2: "dash.conflict.H2",
-  H3: "dash.conflict.H3",
-  H4: "dash.conflict.H4",
-  H5: "dash.conflict.H5",
-  H6: "dash.conflict.H6",
-  H7: "dash.conflict.H7",
-  H8: "dash.conflict.H8",
-  H9: "dash.conflict.H9",
-  H10: "dash.conflict.H10",
-  H11: "dash.conflict.H11",
-  H12: "dash.conflict.H12",
-};
-
 export function ScheduleDashboard({
   result,
   input,
@@ -419,10 +328,7 @@ export function ScheduleDashboard({
   >({});
   const [query, setQuery] = useState("");
   const [detail, setDetail] = useState<DetailSelection | null>(null);
-  const [swapSourceId, setSwapSourceId] = useState<string | null>(null);
-  const [invalidTargetKey, setInvalidTargetKey] = useState<string | null>(null);
-  const [invalidReason, setInvalidReason] = useState<string | null>(null);
-  const [mobileDay, setMobileDay] = useState<DayOfWeek>("MON");
+  const [detailClosing, setDetailClosing] = useState(false);
   const [isMobile, setIsMobile] = useState(false);
   const [exportSheetOpen, setExportSheetOpen] = useState(false);
   const [agentPrompt, setAgentPrompt] = useState("");
@@ -448,7 +354,20 @@ export function ScheduleDashboard({
     return () => mq.removeEventListener("change", sync);
   }, []);
 
-  const visibleDays = isMobile ? [mobileDay] : DAYS;
+  // Pause Lenis while the detail drawer is open so scroll/compositor stay free.
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const lenis = (
+      window as Window & {
+        __teambruLenis?: { stop: () => void; start: () => void };
+      }
+    ).__teambruLenis;
+    if (!detail) return;
+    lenis?.stop();
+    return () => {
+      lenis?.start();
+    };
+  }, [detail]);
 
   useEffect(() => {
     if (skipResultSyncRef.current) {
@@ -458,9 +377,6 @@ export function ScheduleDashboard({
     setWorkingResult(result);
     setPast([]);
     setFuture([]);
-    setSwapSourceId(null);
-    setInvalidTargetKey(null);
-    setInvalidReason(null);
   }, [result]);
 
   const exportMeta: ExportMeta = useMemo(
@@ -588,17 +504,52 @@ export function ScheduleDashboard({
     [filteredAssignments, periods, input.timeSlots]
   );
 
-  const displayRows = useMemo(
-    () => buildDisplayRows(periods, input.timeSlots),
-    [periods, input.timeSlots]
-  );
+  /** Horizontal college layout: day rows × period columns (+ lunch column). */
+  const horizontalLayout = useMemo(() => {
+    const split = morningAfternoonPeriods(input.timeSlots);
+    const morning = periods.filter((p) => split.morning.includes(p));
+    const afternoon = periods.filter((p) => split.afternoon.includes(p));
+    const hasLunch = morning.length > 0 && afternoon.length > 0;
+    const lunchLabel = lunchRangeLabel(input.timeSlots);
 
-  const gridColsClass =
-    visibleDays.length === 1
-      ? "grid-cols-[4.5rem_1fr] sm:grid-cols-[5.5rem_1fr] md:grid-cols-[112px_1fr]"
-      : visibleDays.length === 5
-        ? "grid-cols-[112px_repeat(5,minmax(140px,1fr))]"
-        : `grid-cols-[112px_repeat(${visibleDays.length},minmax(140px,1fr))]`;
+    type Col =
+      | { kind: "day" }
+      | { kind: "flag" }
+      | { kind: "period"; period: number }
+      | { kind: "lunch" };
+
+    const columns: Col[] = [{ kind: "day" }, { kind: "flag" }];
+    if (morning.length === 0 && afternoon.length === 0) {
+      for (const p of periods) columns.push({ kind: "period", period: p });
+    } else {
+      for (const p of morning) columns.push({ kind: "period", period: p });
+      if (hasLunch) columns.push({ kind: "lunch" });
+      for (const p of afternoon) columns.push({ kind: "period", period: p });
+    }
+
+    const periodColIndex = new Map<number, number>();
+    columns.forEach((col, idx) => {
+      if (col.kind === "period") periodColIndex.set(col.period, idx + 1);
+    });
+
+    const template = columns
+      .map((col) => {
+        if (col.kind === "day") return "minmax(72px, 96px)";
+        if (col.kind === "flag") return "minmax(64px, 78px)";
+        if (col.kind === "lunch") return "minmax(56px, 72px)";
+        return "minmax(108px, 1fr)";
+      })
+      .join(" ");
+
+    return {
+      columns,
+      periodColIndex,
+      template,
+      lunchLabel,
+      hasLunch,
+      colCount: columns.length,
+    };
+  }, [input.timeSlots, periods]);
 
   // Teacher / room / class-group views only. The "student" view is kept just for
   // the student role (forcedView), which has no other tabs.
@@ -723,32 +674,41 @@ export function ScheduleDashboard({
   const activeEntityLabel =
     entityOptions.find((e) => e.id === activeEntityId)?.label ?? "—";
   const hasFilter = query.trim().length > 0 || selectedEntityId !== "";
-  const swapSource = swapSourceId
-    ? workingResult.assignments.find((a) => a.id === swapSourceId)
-    : undefined;
 
   const clearFilter = () => {
     setQuery("");
     setSelectedEntityId("");
   };
 
+  const closeDetail = useCallback(() => {
+    if (!detail || detailClosing) return;
+    setDetailClosing(true);
+  }, [detail, detailClosing]);
+
+  const openDetail = useCallback((assignment: ScheduleAssignment) => {
+    setDetailClosing(false);
+    setDetail({ assignment });
+  }, []);
+
+  const onDetailDrawerAnimEnd = (e: AnimationEvent<HTMLElement>) => {
+    if (e.target !== e.currentTarget) return;
+    if (!detailClosing) return;
+    setDetail(null);
+    setDetailClosing(false);
+  };
+
   const filterToTeacher = (teacherId: string) => {
     setView("teacher");
     setSelectedEntityId(teacherId);
     setQuery("");
-    setDetail(null);
+    closeDetail();
   };
 
   const filterToRoom = (roomId: string) => {
     setView("room");
     setSelectedEntityId(roomId);
     setQuery("");
-    setDetail(null);
-  };
-
-  const conflictReason = (code?: ConstraintCode) => {
-    if (code && CONFLICT_KEYS[code]) return t(CONFLICT_KEYS[code]!);
-    return t("dash.conflict.generic");
+    closeDetail();
   };
 
   const publishResult = useCallback(
@@ -782,9 +742,6 @@ export function ScheduleDashboard({
       setFuture((f) => [current, ...f].slice(0, HISTORY_LIMIT));
       workingRef.current = previous;
       publishResult(previous);
-      setSwapSourceId(null);
-      setInvalidTargetKey(null);
-      setInvalidReason(null);
       pushToast(t("dash.undoOk"), "success");
       return prevPast.slice(0, -1);
     });
@@ -798,9 +755,6 @@ export function ScheduleDashboard({
       setPast((p) => [...p, current].slice(-HISTORY_LIMIT));
       workingRef.current = next;
       publishResult(next);
-      setSwapSourceId(null);
-      setInvalidTargetKey(null);
-      setInvalidReason(null);
       pushToast(t("dash.redoOk"), "success");
       return prevFuture.slice(1);
     });
@@ -809,115 +763,15 @@ export function ScheduleDashboard({
   const canUndo = past.length > 0;
   const canRedo = future.length > 0;
 
-  const attemptSwap = (sourceId: string, targetId: string) => {
-    const source = workingResult.assignments.find((a) => a.id === sourceId);
-    const target = workingResult.assignments.find((a) => a.id === targetId);
-    if (!source || !target) return;
-
-    const nextAssignments = workingResult.assignments.map((a) => {
-      if (a.id === source.id) return { ...a, timeSlot: { ...target.timeSlot } };
-      if (a.id === target.id) return { ...a, timeSlot: { ...source.timeSlot } };
-      return a;
-    });
-
-    const check = checkHardConstraints(input, nextAssignments);
-    const targetKey = `${target.timeSlot.day}|${target.timeSlot.period}`;
-    if (!check.ok) {
-      setInvalidTargetKey(targetKey);
-      setInvalidReason(
-        conflictReason(check.conflicts[0]?.code)
-      );
-      pushToast(
-        t("dash.swap.invalid", {
-          reason: conflictReason(check.conflicts[0]?.code),
-        }),
-        "error"
-      );
-      if (typeof window !== "undefined") {
-        window.setTimeout(() => {
-          setInvalidTargetKey(null);
-          setInvalidReason(null);
-        }, 3200);
-      }
-      return;
-    }
-
-    commitAssignments(nextAssignments);
-    setSwapSourceId(null);
-    setInvalidTargetKey(null);
-    setInvalidReason(null);
-    pushToast(t("dash.swap.success"), "success");
-  };
-
-  const attemptMove = (sourceId: string, day: DayOfWeek, period: number) => {
-    const source = workingResult.assignments.find((a) => a.id === sourceId);
-    const slot = input.timeSlots.find(
-      (s) => s.day === day && s.period === period
-    );
-    if (!source || !slot) return;
-
-    const nextAssignments = workingResult.assignments.map((a) =>
-      a.id === source.id ? { ...a, timeSlot: { ...slot } } : a
-    );
-
-    const check = checkHardConstraints(input, nextAssignments);
-    const targetKey = `${day}|${period}`;
-    if (!check.ok) {
-      setInvalidTargetKey(targetKey);
-      setInvalidReason(conflictReason(check.conflicts[0]?.code));
-      pushToast(
-        t("dash.swap.invalid", {
-          reason: conflictReason(check.conflicts[0]?.code),
-        }),
-        "error"
-      );
-      if (typeof window !== "undefined") {
-        window.setTimeout(() => {
-          setInvalidTargetKey(null);
-          setInvalidReason(null);
-        }, 3200);
-      }
-      return;
-    }
-
-    commitAssignments(nextAssignments);
-    setSwapSourceId(null);
-    setInvalidTargetKey(null);
-    setInvalidReason(null);
-    pushToast(t("dash.swap.moveSuccess"), "success");
-  };
-
+  /** Cards are view-only: click opens details (no swap / move). */
   const onSlotCardClick = (assignment: ScheduleAssignment) => {
-    if (!permissions.canEditSchedule) {
-      setDetail({ assignment });
-      return;
-    }
-    if (!swapSourceId) {
-      setSwapSourceId(assignment.id);
-      setInvalidTargetKey(null);
-      setInvalidReason(null);
-      return;
-    }
-    if (swapSourceId === assignment.id) {
-      setDetail({ assignment });
-      setSwapSourceId(null);
-      return;
-    }
-    attemptSwap(swapSourceId, assignment.id);
-  };
-
-  const onEmptyCellClick = (day: DayOfWeek, period: number) => {
-    if (!permissions.canEditSchedule || !swapSourceId) return;
-    attemptMove(swapSourceId, day, period);
+    openDetail(assignment);
   };
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
-        setDetail(null);
-        setSwapSourceId(null);
-        setInvalidTargetKey(null);
-        setInvalidReason(null);
+        closeDetail();
         return;
       }
 
@@ -947,7 +801,7 @@ export function ScheduleDashboard({
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [undo, redo, past.length, future.length]);
+  }, [undo, redo, past.length, future.length, closeDetail]);
 
   const cancelAgent = useCallback(() => {
     agentAbortRef.current?.abort();
@@ -1165,7 +1019,7 @@ export function ScheduleDashboard({
           : t("dash.tab.classGroup");
 
   return (
-    <div className="ui-stagger mx-auto flex w-full min-w-0 max-w-[1400px] flex-col gap-3 p-3 pb-36 sm:p-5 md:pb-5 [&_.dash-order-1]:order-1 [&_.dash-order-2]:order-2 [&_.dash-order-3]:order-3 [&_.dash-order-4]:order-4 [&_.dash-order-5]:order-5 [&_.dash-order-end]:order-10">
+    <div className="mx-auto flex w-full min-w-0 max-w-[1400px] flex-col gap-3 p-3 pb-36 sm:p-5 md:pb-5 [&_.dash-order-1]:order-1 [&_.dash-order-2]:order-2 [&_.dash-order-3]:order-3 [&_.dash-order-4]:order-4 [&_.dash-order-5]:order-5 [&_.dash-order-end]:order-10">
       {agentBusy ? (
         <SolveLoadingOverlay
           progress={agentProgress}
@@ -1257,16 +1111,25 @@ export function ScheduleDashboard({
         </div>
       ) : null}
 
-      <header className="dash-order-1 flex flex-col gap-3 pb-1">
+      <header data-hero="" className="dash-order-1 flex flex-col gap-3 pb-1">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-        <RevealLines className="min-w-0">
-          <p className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
+        <div className="min-w-0">
+          <p
+            data-hero-item=""
+            className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400"
+          >
             {t("dash.eyebrow")}
           </p>
-          <h1 className="font-display mt-0.5 text-2xl font-semibold tracking-tight text-zinc-900 dark:text-zinc-50">
+          <h1
+            data-hero-item=""
+            className="font-display mt-0.5 text-xl font-semibold tracking-tight text-zinc-900 dark:text-zinc-50 sm:text-2xl"
+          >
             {t("dash.title")}
           </h1>
-          <p className="mt-1 max-w-2xl text-sm leading-relaxed text-zinc-600 dark:text-zinc-400">
+          <p
+            data-hero-item=""
+            className="mt-1 max-w-2xl text-sm leading-relaxed text-zinc-600 dark:text-zinc-400"
+          >
             {t(
               (workingResult.completionRate ?? 100) < 100
                 ? "dash.metaPartial"
@@ -1277,7 +1140,7 @@ export function ScheduleDashboard({
               }
             )}
           </p>
-        </RevealLines>
+        </div>
 
         <div className="flex flex-wrap items-center gap-2">
           <span
@@ -1316,7 +1179,10 @@ export function ScheduleDashboard({
         </div>
         </div>
 
-        <div className="no-print mt-3 flex flex-wrap items-end gap-x-6 gap-y-2 border-y border-zinc-200 py-3 dark:border-zinc-800">
+        <div
+          data-hero-cards=""
+          className="no-print mt-3 flex flex-wrap items-end gap-x-6 gap-y-2 border-y border-zinc-200 py-3 dark:border-zinc-800"
+        >
           <div className="ui-metric">
             <p className="ui-metric-label">{t("dash.metric.hard")}</p>
             <p
@@ -1368,36 +1234,11 @@ export function ScheduleDashboard({
           </label>
         </div>
 
-        {permissions.canEditSchedule ? (
         <div className="no-print flex flex-wrap items-center gap-2 rounded-md border border-zinc-200/80 bg-zinc-50 px-3 py-2 dark:border-zinc-700 dark:bg-zinc-900">
-          <ArrowLeftRight className="h-4 w-4 shrink-0 text-emerald-600" />
           <p className="flex-1 text-xs leading-relaxed text-zinc-600 dark:text-zinc-300">
-            {swapSource
-              ? t("dash.swap.selected", {
-                  code:
-                    subjectsById.get(swapSource.subjectId)?.code ??
-                    swapSource.subjectId,
-                })
-              : t("dash.swap.hint")}
+            {t("dash.card.clickHint")}
           </p>
-          {swapSourceId ? (
-            <button
-              type="button"
-              onClick={() => setSwapSourceId(null)}
-              className="inline-flex items-center rounded-md border border-zinc-200/80 bg-white px-2 py-1 text-xs font-medium text-zinc-600 transition-all hover:bg-zinc-100 active:scale-[0.98] dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-200 dark:hover:bg-zinc-700"
-            >
-              <X className="mr-1 h-3.5 w-3.5 shrink-0" />
-              {t("dash.swap.cancel")}
-            </button>
-          ) : null}
         </div>
-        ) : null}
-
-        {invalidReason ? (
-          <p className="no-print rounded-md border border-rose-500/25 bg-rose-500/10 px-3 py-2 text-sm font-medium text-rose-700">
-            {invalidReason}
-          </p>
-        ) : null}
       </header>
 
         {/* Natural-language AI Agent — after timetable for real-user focus */}
@@ -1562,7 +1403,10 @@ export function ScheduleDashboard({
           </span>
         </summary>
         <div className="space-y-3 border-t border-zinc-100 px-3 pb-3 pt-3 dark:border-zinc-800">
-      <section className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+      <section
+        data-reveal-grid=""
+        className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3"
+      >
         <article className="ui-surface ui-surface-hover p-3 sm:col-span-2 lg:col-span-1">
           <div className="flex items-start justify-between gap-2">
             <p className="text-xs font-semibold uppercase tracking-wider text-zinc-400">
@@ -1666,6 +1510,8 @@ export function ScheduleDashboard({
 
       {/* Benchmark + Teacher workload */}
       <section
+        data-reveal-section=""
+        data-reveal-grid=""
         className={
           permissions.canRunBenchmark
             ? "no-print grid grid-cols-1 gap-3 lg:grid-cols-2"
@@ -1804,7 +1650,10 @@ export function ScheduleDashboard({
       </details>
 
       {/* Toolbar */}
-      <section className="dash-order-2 no-print ui-surface p-3">
+      <section
+        data-reveal-section=""
+        className="dash-order-2 no-print ui-surface p-3"
+      >
         <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
           <div
             role="tablist"
@@ -1988,7 +1837,10 @@ export function ScheduleDashboard({
       </section>
 
       {/* Weekly grid */}
-      <section className="dash-order-3 print-grid w-full overflow-hidden rounded-lg border border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-900">
+      <section
+        data-reveal-section=""
+        className="dash-order-3 print-grid w-full overflow-hidden rounded-lg border border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-900"
+      >
         <div className="flex items-center justify-between gap-2 border-b border-zinc-200/80 px-3 py-2">
           <div>
             <h2 className="text-sm font-bold tracking-tight text-zinc-900 dark:text-zinc-50">
@@ -2028,36 +1880,6 @@ export function ScheduleDashboard({
           </p>
         </div>
 
-        {/* Mobile day switcher */}
-        <div
-          className="no-print border-b border-zinc-200/80 px-3 py-2 md:hidden"
-          role="tablist"
-          aria-label={t("dash.mobileDayPicker")}
-        >
-          <div className="flex gap-1 overflow-x-auto overflow-y-hidden overscroll-x-contain scrollbar-thin rounded-md border border-zinc-200/80 bg-zinc-50 p-0.5 dark:border-zinc-700 dark:bg-zinc-900">
-            {DAYS.map((day) => {
-              const active = mobileDay === day;
-              return (
-                <button
-                  key={day}
-                  type="button"
-                  role="tab"
-                  aria-selected={active}
-                  onClick={() => setMobileDay(day)}
-                  className={
-                    active
-                      ? "min-h-[44px] flex-1 rounded-xl bg-brand px-2 py-2 text-xs font-semibold text-white transition-transform active:scale-95"
-                      : "min-h-[44px] flex-1 rounded-md px-2 py-2 text-xs font-semibold text-zinc-600 transition-transform hover:text-zinc-900 active:scale-95 dark:text-zinc-400 dark:hover:text-zinc-100"
-                  }
-                >
-                  <span className="sm:hidden">{t(DAY_SHORT_KEYS[day])}</span>
-                  <span className="hidden sm:inline">{t(DAY_KEYS[day])}</span>
-                </button>
-              );
-            })}
-          </div>
-        </div>
-
         {entityOptions.length === 0 ? (
           <EmptyState
             title={t("dash.emptyFilterTitle")}
@@ -2066,117 +1888,152 @@ export function ScheduleDashboard({
             onAction={clearFilter}
           />
         ) : (
-          <div className="w-full min-w-0 overflow-x-auto overflow-y-hidden overscroll-x-contain scrollbar-thin [-webkit-overflow-scrolling:touch]">
+          <div className="w-full min-w-0">
+            {isMobile ? (
+              <p className="no-print border-b border-zinc-100 px-3 py-1.5 text-[11px] text-zinc-500 dark:border-zinc-800 dark:text-zinc-400">
+                {t("dash.scrollHint")}
+              </p>
+            ) : null}
+            <div className="w-full min-w-0 overflow-x-auto overflow-y-hidden overscroll-x-contain scrollbar-thin [-webkit-overflow-scrolling:touch]">
             <div
-              className={`timetable-grid w-full gap-px bg-zinc-300/60 ${
-                isMobile ? "min-w-0" : "min-w-[720px]"
-              } ${gridColsClass}`}
+              className="timetable-grid w-full min-w-[920px] gap-px bg-zinc-300/60 dark:bg-zinc-700"
               style={{
                 display: "grid",
-                gridAutoRows: isMobile
-                  ? "minmax(88px, auto)"
-                  : "minmax(104px, auto)",
+                gridTemplateColumns: horizontalLayout.template,
+                gridAutoRows: isMobile ? "minmax(84px, auto)" : "minmax(96px, auto)",
               }}
             >
-              {/* Header */}
-              <div className="sticky left-0 z-20 flex items-center border-b border-zinc-300/80 bg-zinc-100 px-1.5 py-2 text-[10px] font-bold uppercase tracking-wider text-zinc-500 sm:px-3 sm:py-3 sm:text-[11px] dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-300">
-                {t("dash.period")}
-              </div>
-              {visibleDays.map((day) => (
-                <div
-                  key={`h-${day}`}
-                  className="flex items-center justify-center border-b border-zinc-300/80 bg-zinc-100 px-2 py-3 text-center text-sm font-bold tracking-tight text-zinc-800 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-100"
-                >
-                  {t(DAY_KEYS[day])}
-                </div>
-              ))}
-
-              {displayRows.map((row) => {
-                const gridRow = row.rowIndex + 2;
-
-                if (row.type === "break") {
-                  const range =
-                    row.startTime && row.endTime
-                      ? `${row.startTime}–${row.endTime}`
-                      : "12:15–13:15";
+              {/* Header — same orientation as college export (day rows × period cols) */}
+              {horizontalLayout.columns.map((col, idx) => {
+                if (col.kind === "day") {
                   return (
-                    <Fragment key={`break-${row.periods.join("-") || "lunch"}`}>
-                      <div
-                        className="break-slot sticky left-0 z-10 flex min-h-[48px] flex-col justify-center px-3 py-2"
-                        style={{ gridRow, gridColumn: 1 }}
-                      >
-                        <span className="text-xs font-bold tracking-tight text-zinc-900 dark:text-zinc-50">
-                          พักเที่ยง
-                        </span>
-                        <span className="text-[11px] font-medium tabular-nums text-zinc-600 dark:text-zinc-400">
-                          {range}
-                        </span>
-                      </div>
-                      <div
-                        className="break-slot flex min-h-[48px] items-center justify-center px-3 py-2"
-                        style={{
-                          gridRow,
-                          gridColumn: `2 / span ${visibleDays.length}`,
-                        }}
-                      >
-                        <span className="sr-only">{t("dash.breakLabel")}</span>
-                      </div>
-                    </Fragment>
+                    <div
+                      key="h-day"
+                      className="sticky left-0 z-20 flex items-center justify-center border-b border-zinc-300/80 bg-zinc-100 px-2 py-2 text-center text-[11px] font-bold tracking-tight text-zinc-600 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-200"
+                      style={{ gridColumn: idx + 1, gridRow: 1 }}
+                    >
+                      {t("dash.dayTime")}
+                    </div>
                   );
                 }
-
-                const period = row.period;
-                const meta = periodMeta(input.timeSlots, period);
-                const zebra = period % 2 === 0;
-
-                return (
-                  <Fragment key={`period-${period}`}>
+                if (col.kind === "flag") {
+                  return (
                     <div
-                      className={`sticky left-0 z-10 flex min-h-[104px] flex-col justify-center border-b border-zinc-200/90 px-3 py-2.5 ${
-                        zebra ? "bg-zinc-50 dark:bg-zinc-900/80" : "bg-white dark:bg-zinc-950"
-                      }`}
-                      style={{ gridRow, gridColumn: 1 }}
+                      key="h-flag"
+                      className="flex flex-col items-center justify-center border-b border-zinc-300/80 bg-zinc-100 px-1 py-2 text-center dark:border-zinc-700 dark:bg-zinc-800"
+                      style={{ gridColumn: idx + 1, gridRow: 1 }}
                     >
-                      <span className="text-sm font-bold tracking-tight text-zinc-900 dark:text-zinc-50">
-                        {meta.title}
-                      </span>
-                      <span className="mt-0.5 text-[11px] font-medium tabular-nums text-zinc-500">
-                        {meta.range}
+                      <span className="text-[10px] font-semibold tabular-nums text-zinc-500">
+                        {t("dash.flagHour")}
                       </span>
                     </div>
-                    {visibleDays.map((day, dayIdx) => {
+                  );
+                }
+                if (col.kind === "lunch") {
+                  return (
+                    <div
+                      key="h-lunch"
+                      className="break-slot flex flex-col items-center justify-center border-b border-zinc-300/80 px-1 py-2 text-center"
+                      style={{ gridColumn: idx + 1, gridRow: 1 }}
+                    >
+                      <span className="text-[11px] font-bold text-zinc-900 dark:text-zinc-50">
+                        {t("dash.lunchShort")}
+                      </span>
+                      <span className="mt-0.5 text-[10px] font-medium tabular-nums text-zinc-600 dark:text-zinc-400">
+                        {horizontalLayout.lunchLabel}
+                      </span>
+                    </div>
+                  );
+                }
+                const meta = periodMeta(input.timeSlots, col.period);
+                return (
+                  <div
+                    key={`h-p-${col.period}`}
+                    className="flex flex-col items-center justify-center border-b border-zinc-300/80 bg-zinc-100 px-1 py-2 text-center dark:border-zinc-700 dark:bg-zinc-800"
+                    style={{ gridColumn: idx + 1, gridRow: 1 }}
+                  >
+                    <span className="text-[10px] font-semibold tabular-nums text-zinc-500">
+                      {meta.range}
+                    </span>
+                    <span className="mt-0.5 text-sm font-bold tracking-tight text-zinc-800 dark:text-zinc-100">
+                      {col.period}
+                    </span>
+                  </div>
+                );
+              })}
+
+              {DAYS.map((day, dayIdx) => {
+                const gridRow = dayIdx + 2;
+                const zebra = dayIdx % 2 === 1;
+
+                return (
+                  <Fragment key={`day-${day}`}>
+                    <div
+                      className={`sticky left-0 z-10 flex items-center justify-center border-b border-r border-zinc-200/90 px-2 py-2 text-center ${
+                        zebra
+                          ? "bg-zinc-50 dark:bg-zinc-900/80"
+                          : "bg-white dark:bg-zinc-950"
+                      }`}
+                      style={{ gridColumn: 1, gridRow }}
+                    >
+                      <span className="text-sm font-bold tracking-tight text-zinc-900 dark:text-zinc-50">
+                        {t(DAY_KEYS[day])}
+                      </span>
+                    </div>
+
+                    <div
+                      className={`border-b border-r border-zinc-200/80 ${
+                        zebra
+                          ? "bg-zinc-50/80 dark:bg-zinc-900/60"
+                          : "bg-white dark:bg-zinc-950"
+                      }`}
+                      style={{ gridColumn: 2, gridRow }}
+                      aria-hidden
+                    />
+
+                    {horizontalLayout.columns.map((col, colIdx) => {
+                      if (col.kind !== "period" && col.kind !== "lunch") return null;
+
+                      if (col.kind === "lunch") {
+                        return (
+                          <div
+                            key={`${day}-lunch`}
+                            className="break-slot border-b border-r border-zinc-200/80"
+                            style={{ gridColumn: colIdx + 1, gridRow }}
+                            aria-hidden
+                          />
+                        );
+                      }
+
+                      const period = col.period;
                       const cellKey = `${day}|${period}`;
-                      if (!isMobile && coveredKeys.has(cellKey)) return null;
+                      if (coveredKeys.has(cellKey)) return null;
 
                       const merged = blocksByStart.get(cellKey);
                       const cells = cellMap.get(cellKey) ?? [];
-                      const isInvalidTarget = invalidTargetKey === cellKey;
-                      const rowSpan =
-                        !isMobile && merged && merged.span > 1
-                          ? merged.span
-                          : 1;
-                      const useMergedCard = !isMobile && Boolean(merged);
-                      const col = dayIdx + 2;
+                      const colSpan =
+                        merged && merged.span > 1 ? merged.span : 1;
+                      const startCol =
+                        horizontalLayout.periodColIndex.get(period) ??
+                        colIdx + 1;
 
                       return (
                         <div
                           key={`${day}-${period}`}
-                          className={`timetable-cell flex min-h-[88px] flex-col border-b border-r border-zinc-200/80 p-1.5 transition-colors sm:min-h-[104px] sm:p-2 ${
-                            zebra ? "bg-zinc-50/80 dark:bg-zinc-900/60" : "bg-white dark:bg-zinc-950"
-                          } ${
-                            isInvalidTarget
-                              ? "bg-rose-500/10 ring-2 ring-inset ring-rose-500/60"
-                              : "hover:bg-emerald-50/40"
+                          className={`timetable-cell flex min-h-[84px] flex-col border-b border-r border-zinc-200/80 p-1.5 transition-colors hover:bg-emerald-50/40 sm:min-h-[96px] sm:p-2 ${
+                            zebra
+                              ? "bg-zinc-50/80 dark:bg-zinc-900/60"
+                              : "bg-white dark:bg-zinc-950"
                           }`}
                           style={{
-                            gridColumn: col,
-                            gridRow:
-                              rowSpan > 1
-                                ? `${gridRow} / span ${rowSpan}`
-                                : gridRow,
+                            gridColumn:
+                              colSpan > 1
+                                ? `${startCol} / span ${colSpan}`
+                                : startCol,
+                            gridRow,
                           }}
                         >
-                          {useMergedCard && merged ? (
+                          {merged && colSpan >= 1 ? (
                             <SlotCard
                               assignment={merged.assignment}
                               subject={subjectsById.get(
@@ -2192,17 +2049,7 @@ export function ScheduleDashboard({
                               groupsById={groupsById}
                               viewMode={view}
                               span={merged.span}
-                              minHeightClass="min-h-[96px] h-full w-full"
-                              isSource={
-                                swapSourceId === merged.assignment.id ||
-                                merged.memberIds.includes(swapSourceId ?? "")
-                              }
-                              isTargetCandidate={Boolean(
-                                swapSourceId &&
-                                  !merged.memberIds.includes(swapSourceId)
-                              )}
-                              isInvalid={isInvalidTarget}
-                              invalidReason={invalidReason}
+                              minHeightClass="min-h-[76px] h-full w-full"
                               highlighted={
                                 view === "student" &&
                                 enrolledSubjectIds.has(
@@ -2212,43 +2059,14 @@ export function ScheduleDashboard({
                               onClick={() =>
                                 onSlotCardClick(merged.assignment)
                               }
-                              onDoubleClick={() =>
-                                setDetail({
-                                  assignment: merged.assignment,
-                                })
-                              }
                             />
                           ) : cells.length === 0 ? (
-                            <button
-                              type="button"
-                              disabled={
-                                !permissions.canEditSchedule || !swapSourceId
-                              }
-                              onClick={() => onEmptyCellClick(day, period)}
-                              className={`flex h-full min-h-[96px] w-full items-center justify-center rounded-md border border-dashed transition-transform duration-150 ${
-                                isInvalidTarget
-                                  ? "border-rose-400 bg-rose-500/15 text-rose-700 dark:text-rose-300"
-                                  : permissions.canEditSchedule && swapSourceId
-                                    ? "border-emerald-400/50 bg-emerald-500/5 text-emerald-700 hover:border-emerald-500 hover:bg-emerald-500/10 active:scale-95 dark:text-emerald-300"
-                                    : "cursor-default border-zinc-200/70 bg-transparent text-transparent dark:border-zinc-600/50"
-                              }`}
-                              aria-label={
-                                permissions.canEditSchedule && swapSourceId
-                                  ? t("dash.swap.moveHere")
-                                  : undefined
-                              }
-                            >
-                              {isInvalidTarget ? (
-                                <span className="px-1 text-center text-[10px] font-semibold leading-snug">
-                                  {invalidReason}
-                                </span>
-                              ) : permissions.canEditSchedule &&
-                                swapSourceId ? (
-                                <ArrowLeftRight className="h-4 w-4 shrink-0 opacity-70" />
-                              ) : null}
-                            </button>
+                            <div
+                              className="flex h-full min-h-[76px] w-full cursor-default items-center justify-center rounded-md border border-dashed border-zinc-200/70 bg-transparent dark:border-zinc-600/50"
+                              aria-hidden
+                            />
                           ) : (
-                            <div className="flex h-full min-h-[96px] w-full flex-col gap-1.5">
+                            <div className="flex h-full min-h-[76px] w-full flex-col gap-1.5">
                               {cells.map((a) => (
                                 <SlotCard
                                   key={a.id}
@@ -2260,21 +2078,12 @@ export function ScheduleDashboard({
                                   groupsById={groupsById}
                                   viewMode={view}
                                   span={1}
-                                  minHeightClass="min-h-[96px] h-full w-full"
-                                  isSource={swapSourceId === a.id}
-                                  isTargetCandidate={Boolean(
-                                    swapSourceId && swapSourceId !== a.id
-                                  )}
-                                  isInvalid={isInvalidTarget}
-                                  invalidReason={invalidReason}
+                                  minHeightClass="min-h-[76px] h-full w-full"
                                   highlighted={
                                     view === "student" &&
                                     enrolledSubjectIds.has(a.subjectId)
                                   }
                                   onClick={() => onSlotCardClick(a)}
-                                  onDoubleClick={() =>
-                                    setDetail({ assignment: a })
-                                  }
                                 />
                               ))}
                             </div>
@@ -2285,6 +2094,7 @@ export function ScheduleDashboard({
                   </Fragment>
                 );
               })}
+            </div>
             </div>
           </div>
         )}
@@ -2305,29 +2115,11 @@ export function ScheduleDashboard({
 
       {/* Mobile sticky action bar — hidden while export sheet is open */}
       <div
-        className={`dash-order-end no-print ui-bar-enter fixed inset-x-0 bottom-[3.75rem] z-40 border-t border-zinc-200 bg-white md:hidden dark:border-zinc-800 dark:bg-zinc-950 ${
+        className={`dash-order-end no-print ui-bar-enter fixed inset-x-0 bottom-[calc(3.75rem+env(safe-area-inset-bottom,0px))] z-40 border-t border-zinc-200 bg-white md:hidden dark:border-zinc-800 dark:bg-zinc-950 ${
           exportSheetOpen ? "pointer-events-none invisible" : ""
         }`}
       >
         <div className="mx-auto flex max-w-[1400px] gap-2 overflow-x-auto overflow-y-hidden overscroll-x-contain scrollbar-thin px-3 py-2">
-          {permissions.canEditSchedule ? (
-          <button
-            type="button"
-            onClick={() => {
-              if (swapSourceId) setSwapSourceId(null);
-              else
-                pushToast(t("dash.swap.hint"), "info");
-            }}
-            className={`inline-flex min-h-[44px] shrink-0 items-center rounded-md px-3 text-sm font-semibold transition-transform active:scale-95 ${
-              swapSourceId
-                ? "border border-emerald-500/40 bg-emerald-500/15 text-emerald-800 dark:text-emerald-200"
-                : "border border-zinc-200/80 bg-white text-zinc-700 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200"
-            }`}
-          >
-            <ArrowLeftRight className="mr-2 h-4 w-4 shrink-0" />
-            {swapSourceId ? t("dash.swap.cancel") : t("dash.swap.arm")}
-          </button>
-          ) : null}
           <button
             type="button"
             onClick={() => setExportSheetOpen(true)}
@@ -2444,42 +2236,47 @@ export function ScheduleDashboard({
         </div>
       ) : null}
 
-      {/* Details drawer — bottom sheet on mobile, side panel on desktop */}
-      {detail ? (
-        <div className="no-print fixed inset-0 z-50 flex items-end justify-center md:items-stretch md:justify-end">
+      {/* Portal to body so sticky app header (z-40) cannot cover the drawer */}
+      {detail && typeof document !== "undefined"
+        ? createPortal(
+        <div className="no-print fixed inset-0 z-[90] flex items-end justify-center md:items-stretch md:justify-end">
           <button
             type="button"
-            className="ui-modal-backdrop absolute inset-0 bg-zinc-900/35 backdrop-blur-sm"
+            className={`dash-detail-backdrop absolute inset-0${
+              detailClosing ? " is-closing" : ""
+            }`}
             aria-label={t("dash.drawer.close")}
-            onClick={() => setDetail(null)}
+            onClick={closeDetail}
+            disabled={detailClosing}
           />
-          <aside className="ui-drawer-responsive relative flex max-h-[85vh] w-full flex-col rounded-t-2xl border border-zinc-200/80 bg-white/95 shadow-lift backdrop-blur-sm pb-safe dark:border-zinc-700 dark:bg-zinc-950/95 md:h-full md:max-h-none md:max-w-md md:rounded-none md:border-l md:pb-0">
+          <aside
+            className={`dash-detail-drawer relative flex max-h-[85vh] w-full flex-col rounded-t-2xl border border-zinc-200/80 bg-white shadow-lift pb-safe dark:border-zinc-700 dark:bg-zinc-950 md:h-full md:max-h-none md:max-w-md md:rounded-none md:border-l md:pb-0${
+              detailClosing ? " is-closing" : ""
+            }`}
+            onAnimationEnd={onDetailDrawerAnimEnd}
+          >
+            <div className="dash-detail-body flex min-h-0 flex-1 flex-col">
             <div className="mx-auto mt-2 h-1 w-10 shrink-0 rounded-full bg-zinc-200 md:hidden" />
             <div className="flex items-start justify-between gap-3 border-b border-zinc-200/80 px-4 py-3">
-              <RevealLines
-                key={detail.assignment.id}
-                className="min-w-0 flex-1"
-              >
+              <div className="min-w-0 flex-1">
                 <p className="text-xs font-semibold uppercase tracking-wider text-zinc-400">
                   {t("dash.drawer.title")}
                 </p>
                 <h3 className="font-display mt-1 text-lg font-semibold tracking-tight text-zinc-900 dark:text-zinc-50">
                   {detailSubject?.name ?? detail.assignment.subjectId}
                 </h3>
-              </RevealLines>
+              </div>
               <button
                 type="button"
-                onClick={() => setDetail(null)}
-                className="ui-btn min-h-[44px] min-w-[44px] rounded-lg border border-transparent text-sm font-medium text-zinc-500 hover:bg-zinc-50 dark:text-zinc-300 dark:hover:bg-zinc-800"
+                onClick={closeDetail}
+                disabled={detailClosing}
+                className="ui-btn min-h-[44px] min-w-[44px] rounded-lg border border-transparent text-sm font-medium text-zinc-500 hover:bg-zinc-50 dark:text-zinc-300 dark:hover:bg-zinc-800 disabled:opacity-50"
               >
                 <X className="mx-auto h-4 w-4" />
               </button>
             </div>
 
-            <div
-              key={`rows-${detail.assignment.id}`}
-              className="ui-reveal-lines flex-1 space-y-3 overflow-y-auto p-4"
-            >
+            <div className="flex-1 space-y-3 overflow-y-auto overscroll-contain p-4 [scrollbar-gutter:stable]">
               <DetailRow
                 label={t("dash.drawer.code")}
                 value={detailSubject?.code ?? detail.assignment.subjectId}
@@ -2530,7 +2327,7 @@ export function ScheduleDashboard({
               ) : null}
             </div>
 
-            <div className="ui-reveal-lines flex flex-col gap-2 border-t border-zinc-200/80 p-4">
+            <div className="flex flex-col gap-2 border-t border-zinc-200/80 p-4">
               <button
                 type="button"
                 onClick={() => filterToTeacher(detail.assignment.teacherId)}
@@ -2546,9 +2343,12 @@ export function ScheduleDashboard({
                 {t("dash.drawer.filterRoom")}
               </button>
             </div>
+            </div>
           </aside>
-        </div>
-      ) : null}
+        </div>,
+        document.body
+      )
+        : null}
     </div>
   );
 }
@@ -2563,13 +2363,8 @@ function SlotCard({
   viewMode = "teacher",
   span,
   minHeightClass,
-  isSource,
-  isTargetCandidate,
-  isInvalid,
-  invalidReason,
   highlighted,
   onClick,
-  onDoubleClick,
 }: {
   assignment: ScheduleAssignment;
   subject?: Subject;
@@ -2580,13 +2375,8 @@ function SlotCard({
   viewMode?: ScheduleViewMode;
   span: number;
   minHeightClass: string;
-  isSource: boolean;
-  isTargetCandidate: boolean;
-  isInvalid: boolean;
-  invalidReason: string | null;
   highlighted?: boolean;
   onClick: () => void;
-  onDoubleClick: () => void;
 }) {
   const roomType = subject?.requiredRoomType ?? "THEORY";
   const typeLabel =
@@ -2607,16 +2397,7 @@ function SlotCard({
     <button
       type="button"
       onClick={onClick}
-      onDoubleClick={onDoubleClick}
-      className={`relative flex h-full w-full flex-col gap-1.5 rounded-lg border p-2.5 text-left transition-all duration-150 hover:border-emerald-500/45 hover:shadow-sm active:scale-[0.99] touch-manipulation ${minHeightClass} ${SLOT_TYPE_STYLE[roomType]} ${
-        isSource
-          ? "border-emerald-500 ring-2 ring-emerald-500/60 ring-offset-1 ring-offset-white dark:ring-offset-zinc-950"
-          : ""
-      } ${isTargetCandidate ? "ring-1 ring-zinc-400/40" : ""} ${
-        isInvalid
-          ? "ring-2 ring-rose-400 ring-offset-1 ring-offset-white dark:ring-offset-zinc-950"
-          : ""
-      } ${
+      className={`relative flex h-full w-full flex-col gap-1.5 rounded-lg border p-2.5 text-left transition-all duration-150 hover:border-brand/45 hover:shadow-sm active:scale-[0.99] touch-manipulation ${minHeightClass} ${SLOT_TYPE_STYLE[roomType]} ${
         highlighted
           ? "border-sky-400 ring-2 ring-sky-400/80 ring-offset-1 ring-offset-white dark:ring-offset-zinc-950"
           : ""
@@ -2632,10 +2413,6 @@ function SlotCard({
         .filter(Boolean)
         .join(" · ")}
     >
-      {isSource ? (
-        <span className="absolute right-2 top-2 h-2 w-2 rounded-full bg-emerald-500 ring-2 ring-white dark:ring-zinc-900" />
-      ) : null}
-
       <div className="flex min-w-0 flex-wrap items-center gap-1">
         <span
           className={`inline-flex rounded px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide ${SLOT_TYPE_BADGE[roomType]}`}
@@ -2683,11 +2460,6 @@ function SlotCard({
         ) : null}
       </div>
 
-      {isInvalid && invalidReason ? (
-        <p className="rounded bg-rose-500 px-1.5 py-0.5 text-[10px] font-semibold leading-snug text-white">
-          {invalidReason}
-        </p>
-      ) : null}
     </button>
   );
 }

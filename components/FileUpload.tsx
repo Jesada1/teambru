@@ -15,11 +15,12 @@ import {
   FileJson,
   ClipboardList,
   Sparkles,
+  Upload,
   Wand2,
   Zap,
 } from "lucide-react";
 import { RequirementsFormModal } from "./RequirementsFormModal";
-import { RevealLines, RevealTextLines } from "./RevealLines";
+import { RevealTextLines } from "./RevealLines";
 import { SolveLoadingOverlay } from "./SolveLoadingOverlay";
 import { useLanguage } from "../context/LanguageContext";
 import { useToast } from "../context/ToastContext";
@@ -671,10 +672,12 @@ export function FileUpload({
     return applyUserRequirements(input, requirementsText).summary;
   }, [requirementsText, state]);
 
+  const isEmptyHome = state.totalRowCount === 0;
+
   return (
     <div
-      className={`ui-stagger mx-auto flex w-full min-w-0 max-w-7xl flex-col gap-3 p-3 sm:p-4 ${
-        state.totalRowCount > 0 ? "pb-36 md:pb-5" : "min-h-0 flex-1"
+      className={`mx-auto flex w-full min-w-0 max-w-7xl flex-col gap-3 p-3 sm:gap-4 sm:p-5 ${
+        isEmptyHome ? "min-h-0 flex-1" : "pb-36 md:pb-5"
       }`}
     >
       {pendingSolve ? (() => {
@@ -717,33 +720,41 @@ export function FileUpload({
       {/* Primary: upload your own file */}
       <section
         id="upload-section"
+        data-hero=""
+        data-hero-card={isEmptyHome ? "" : undefined}
         className={
-          state.totalRowCount > 0
-            ? "ui-surface p-4"
-            : "ui-surface flex min-h-0 flex-1 flex-col p-4"
+          isEmptyHome
+            ? "home-upload-card"
+            : "ui-surface p-4"
         }
       >
-        <RevealLines className="min-w-0">
-          <p className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
-            {t("steps.upload")}
-          </p>
-          {state.totalRowCount > 0 ? (
-            <h2 className="font-display mt-1 text-base font-semibold tracking-tight text-zinc-900 dark:text-zinc-50 sm:text-lg">
-              {t("upload.title")}
-            </h2>
-          ) : (
+        <div className="min-w-0">
+          {isEmptyHome ? (
             <>
-              <h2 className="font-display mt-1 text-xl font-semibold tracking-tight text-zinc-900 dark:text-zinc-50 sm:text-2xl">
+              <p data-hero-item="" className="home-upload-badge">
+                {t("steps.upload")}
+              </p>
+              <h2 data-hero-item="" className="home-upload-title font-display">
                 {t("upload.title")}
               </h2>
-              <p className="mt-1 text-sm leading-relaxed text-zinc-600 dark:text-zinc-400">
+              <p data-hero-item="" className="home-upload-hint">
                 {t("upload.heroHint")}
               </p>
             </>
+          ) : (
+            <>
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
+                {t("steps.upload")}
+              </p>
+              <h2 className="font-display mt-1 text-base font-semibold tracking-tight text-zinc-900 dark:text-zinc-50 sm:text-lg">
+                {t("upload.title")}
+              </h2>
+            </>
           )}
-        </RevealLines>
+        </div>
 
         <div
+          data-hero-item={isEmptyHome ? "" : undefined}
           role="button"
           tabIndex={0}
           onKeyDown={(e: KeyboardEvent<HTMLDivElement>) => {
@@ -764,16 +775,38 @@ export function FileUpload({
           onDrop={onDrop}
           onClick={() => inputRef.current?.click()}
           className={
-            state.totalRowCount > 0
-              ? dragOver
+            isEmptyHome
+              ? `home-upload-drop touch-manipulation${dragOver ? " is-over" : ""}`
+              : dragOver
                 ? "mt-3 flex min-h-[56px] cursor-pointer items-center justify-between gap-3 rounded-lg border border-dashed border-brand bg-brand-soft px-3 py-2.5 touch-manipulation dark:bg-brand/20"
                 : "mt-3 flex min-h-[56px] cursor-pointer items-center justify-between gap-3 rounded-lg border border-dashed border-emerald-500/40 bg-emerald-500/5 px-3 py-2.5 touch-manipulation hover:border-brand/40 dark:border-emerald-400/30 dark:bg-emerald-500/10"
-              : dragOver
-                ? "mt-3 flex min-h-[72px] flex-1 cursor-pointer flex-col items-center justify-center rounded-lg border border-dashed border-brand bg-brand-soft px-4 py-4 text-center touch-manipulation dark:bg-brand/20"
-                : "mt-3 flex min-h-[72px] flex-1 cursor-pointer flex-col items-center justify-center rounded-lg border border-dashed border-zinc-300 bg-zinc-50 px-4 py-4 text-center transition-colors touch-manipulation hover:border-brand/40 hover:bg-brand-soft/60 active:scale-[0.99] dark:border-zinc-700 dark:bg-zinc-900/40 dark:hover:bg-brand/15"
           }
         >
-          {state.totalRowCount > 0 ? (
+          {isEmptyHome ? (
+            <>
+              <span className="home-upload-drop__icon" aria-hidden>
+                <Upload className="h-5 w-5" />
+              </span>
+              <p className="home-upload-drop__title hidden sm:block">
+                {t("upload.dropzoneTitle")}
+              </p>
+              <p className="home-upload-drop__title sm:hidden">
+                {t("upload.tapToSelect")}
+              </p>
+              <p className="home-upload-drop__hint">{t("upload.dropzoneHint")}</p>
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  inputRef.current?.click();
+                }}
+                className="ui-btn-primary mt-3 inline-flex min-h-[44px] items-center justify-center px-4 sm:hidden"
+              >
+                <FileSpreadsheet className="mr-2 h-4 w-4 shrink-0" />
+                {t("upload.tapToSelect")}
+              </button>
+            </>
+          ) : (
             <>
               <div className="min-w-0 flex-1 text-left">
                 <p className="truncate text-sm font-semibold text-zinc-900 dark:text-zinc-50">
@@ -791,29 +824,6 @@ export function FileUpload({
                 {t("upload.reupload")}
               </span>
             </>
-          ) : (
-            <>
-              <p className="hidden text-sm font-semibold tracking-tight text-zinc-900 dark:text-zinc-50 sm:block">
-                {t("upload.dropzoneTitle")}
-              </p>
-              <p className="text-sm font-semibold tracking-tight text-zinc-900 dark:text-zinc-50 sm:hidden">
-                {t("upload.tapToSelect")}
-              </p>
-              <p className="mt-1 max-w-md text-xs text-zinc-500 dark:text-zinc-300">
-                {t("upload.dropzoneHint")}
-              </p>
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  inputRef.current?.click();
-                }}
-                className="mt-4 inline-flex min-h-[48px] items-center justify-center rounded-md bg-brand px-4 text-sm font-semibold text-white transition-transform hover:bg-brand-dark active:scale-95 sm:hidden"
-              >
-                <FileSpreadsheet className="mr-2 h-4 w-4 shrink-0" />
-                {t("upload.tapToSelect")}
-              </button>
-            </>
           )}
           <input
             ref={inputRef}
@@ -824,8 +834,8 @@ export function FileUpload({
           />
         </div>
 
-        {state.totalRowCount === 0 ? (
-          <div className="mt-4 flex flex-col gap-2 border-t border-zinc-100 pt-3 dark:border-zinc-800 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
+        {isEmptyHome ? (
+          <div data-hero-item="" className="home-upload-tools">
             <p className="text-xs text-zinc-500 dark:text-zinc-400">
               {t("upload.subtitle")}
             </p>
@@ -835,7 +845,7 @@ export function FileUpload({
                   key={tmpl.size}
                   type="button"
                   onClick={() => downloadMockDataset(tmpl.size)}
-                  className="rounded-md border border-zinc-200 px-3 py-1.5 text-sm font-medium text-zinc-700 transition-all duration-150 hover:border-zinc-300 hover:bg-zinc-50 active:scale-[0.98] dark:border-zinc-600 dark:text-zinc-100 dark:hover:border-zinc-500 dark:hover:bg-zinc-800"
+                  className="home-upload-chip"
                 >
                   {t(tmpl.labelKey, { n: DATASET_ROW_TARGETS[tmpl.size] })}
                 </button>
@@ -843,17 +853,17 @@ export function FileUpload({
               <button
                 type="button"
                 onClick={() => downloadExcelTemplate("medium")}
-                className="inline-flex items-center rounded-md border border-emerald-500/25 bg-emerald-500/10 px-3 py-1.5 text-sm font-medium text-emerald-800 transition-all duration-150 hover:bg-emerald-500/15 active:scale-[0.98] dark:border-emerald-400/30 dark:bg-emerald-500/15 dark:text-emerald-200 dark:hover:bg-emerald-500/25"
+                className="home-upload-chip home-upload-chip--excel"
               >
-                <FileSpreadsheet className="mr-2 h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-300" />
+                <FileSpreadsheet className="mr-2 h-4 w-4 shrink-0" />
                 {t("upload.templateExcel")}
               </button>
               <button
                 type="button"
                 onClick={() => downloadJsonTemplate("small")}
-                className="inline-flex items-center rounded-md border border-sky-500/25 bg-sky-500/10 px-3 py-1.5 text-sm font-medium text-sky-800 transition-all duration-150 hover:bg-sky-500/15 active:scale-[0.98] dark:border-sky-400/30 dark:bg-sky-500/15 dark:text-sky-200 dark:hover:bg-sky-500/25"
+                className="home-upload-chip home-upload-chip--json"
               >
-                <FileJson className="mr-2 h-4 w-4 shrink-0 text-sky-600 dark:text-sky-300" />
+                <FileJson className="mr-2 h-4 w-4 shrink-0" />
                 {t("upload.templateJson")}
               </button>
             </div>
@@ -871,7 +881,8 @@ export function FileUpload({
         <section
           ref={aiPromptRef}
           id="ai-prompt"
-          className="ui-enter-scale scroll-mt-32 rounded-xl border border-brand/20 bg-gradient-to-b from-brand-soft/80 to-white p-4 shadow-soft dark:from-blue-950/40 dark:to-zinc-950 dark:border-blue-500/25"
+          data-reveal-section=""
+          className="scroll-mt-32 rounded-xl border border-brand/20 bg-gradient-to-b from-brand-soft/80 to-white p-4 shadow-soft dark:from-blue-950/40 dark:to-zinc-950 dark:border-blue-500/25"
         >
           <div className="flex flex-col gap-1 sm:flex-row sm:items-start sm:justify-between">
             <div className="min-w-0">
@@ -986,26 +997,24 @@ export function FileUpload({
           </div>
         </section>
       ) : (
-        <section className="shrink-0 border border-zinc-200/80 bg-zinc-50/70 p-4 dark:border-zinc-600 dark:bg-zinc-900">
-          <RevealLines className="min-w-0">
-            <p className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400 dark:text-zinc-300">
-              {t("upload.trySamples")}
-            </p>
-            <p className="mt-1 text-sm leading-relaxed text-zinc-600 dark:text-zinc-300">
+        <section data-hero-card="" className="home-upload-samples shrink-0">
+          <div data-hero-item="" className="min-w-0">
+            <p className="home-upload-badge">{t("upload.trySamples")}</p>
+            <p className="mt-2 text-sm leading-relaxed text-zinc-600 dark:text-zinc-300">
               {t("upload.quickDemoHint")}
             </p>
-          </RevealLines>
-          <div className="mt-3 flex w-full min-w-0 flex-col gap-2 sm:flex-row sm:flex-wrap">
+          </div>
+          <div data-hero-item="" className="home-upload-samples__grid">
             <button
               type="button"
               onClick={handleQuickDemo}
               disabled={solving}
-              className="ui-btn-primary inline-flex min-h-[44px] min-w-0 flex-1 items-center justify-center px-3 text-left disabled:cursor-not-allowed disabled:opacity-50"
+              className="home-scenario home-scenario--primary"
             >
               {solving ? (
-                <Sparkles className="mr-2 h-4 w-4 shrink-0 text-blue-200" />
+                <Sparkles className="h-4 w-4 shrink-0 text-blue-100" />
               ) : (
-                <Zap className="mr-2 h-4 w-4 shrink-0 text-amber-300" />
+                <Zap className="h-4 w-4 shrink-0 text-amber-200" />
               )}
               <span className="min-w-0 truncate">
                 {solving ? t("upload.generating") : t("upload.quickDemo")}
@@ -1015,7 +1024,7 @@ export function FileUpload({
               type="button"
               onClick={handleThanyalakScenario}
               disabled={solving}
-              className="inline-flex min-h-[44px] min-w-0 flex-1 items-center justify-center rounded-md border border-amber-500/50 bg-amber-50 px-3 py-2 text-sm font-semibold text-amber-950 transition-transform duration-150 hover:bg-amber-100 active:scale-95 disabled:cursor-not-allowed disabled:opacity-50 dark:border-amber-400/70 dark:bg-amber-500/15 dark:text-amber-50 dark:hover:bg-amber-500/25"
+              className="home-scenario home-scenario--amber"
               title={t("upload.scenarioThanyalakHint")}
             >
               <span className="min-w-0 truncate">
@@ -1026,7 +1035,7 @@ export function FileUpload({
               type="button"
               onClick={handleContestBriefScenario}
               disabled={solving}
-              className="inline-flex min-h-[44px] min-w-0 flex-1 items-center justify-center rounded-md border border-sky-500/50 bg-sky-50 px-3 py-2 text-sm font-semibold text-sky-950 transition-transform duration-150 hover:bg-sky-100 active:scale-95 disabled:cursor-not-allowed disabled:opacity-50 dark:border-sky-400/70 dark:bg-sky-500/15 dark:text-sky-50 dark:hover:bg-sky-500/25"
+              className="home-scenario home-scenario--sky"
               title={t("upload.scenarioContestHint")}
             >
               <span className="min-w-0 truncate">
@@ -1037,7 +1046,7 @@ export function FileUpload({
               type="button"
               onClick={handleProvinceBriefScenario}
               disabled={solving}
-              className="inline-flex min-h-[44px] min-w-0 flex-1 items-center justify-center rounded-md border border-emerald-500/50 bg-emerald-50 px-3 py-2 text-sm font-semibold text-emerald-950 transition-transform duration-150 hover:bg-emerald-100 active:scale-95 disabled:cursor-not-allowed disabled:opacity-50 dark:border-emerald-400/70 dark:bg-emerald-500/15 dark:text-emerald-50 dark:hover:bg-emerald-500/25"
+              className="home-scenario home-scenario--emerald"
               title={t("upload.scenarioProvinceHint")}
             >
               <span className="min-w-0 truncate">
@@ -1060,7 +1069,7 @@ export function FileUpload({
       />
 
       {state.totalRowCount > 0 ? (
-        <section className="ui-surface overflow-hidden">
+        <section data-reveal-section="" className="ui-surface overflow-hidden">
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-200/80 px-3 py-2.5">
             <div>
               <h3 className="text-sm font-bold tracking-tight text-zinc-900 dark:text-zinc-50">
@@ -1228,7 +1237,7 @@ export function FileUpload({
 
       {/* Mobile sticky actions — only when a file is loaded */}
       {state.totalRowCount > 0 ? (
-      <div className="ui-bar-enter fixed inset-x-0 bottom-[3.75rem] z-40 border-t border-zinc-200 bg-white md:hidden dark:border-zinc-800 dark:bg-zinc-950">
+      <div className="ui-bar-enter fixed inset-x-0 bottom-[calc(3.75rem+env(safe-area-inset-bottom,0px))] z-40 border-t border-zinc-200 bg-white md:hidden dark:border-zinc-800 dark:bg-zinc-950">
         <div className="mx-auto flex max-w-7xl gap-2 px-3 py-2">
           <button
             type="button"

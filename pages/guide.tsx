@@ -5,7 +5,7 @@ import Head from "next/head";
 const GuidePage = dynamic(() => import("../components/GuidePage"), {
   ssr: false,
   loading: () => (
-    <div className="flex min-h-screen items-center justify-center bg-white text-sm font-medium text-slate-600">
+    <div className="flex min-h-screen items-center justify-center bg-white text-sm font-medium text-slate-600 dark:bg-zinc-950 dark:text-zinc-400">
       Loading guide…
     </div>
   ),

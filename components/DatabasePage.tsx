@@ -84,15 +84,17 @@ export function DatabasePage() {
 
   return (
     <div className="min-h-dvh bg-zinc-50 text-zinc-900 dark:bg-zinc-950 dark:text-zinc-100">
-      <header className="border-b border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-900">
-        <div className="mx-auto flex max-w-5xl items-center justify-between gap-3 px-4 py-4 sm:px-6">
-          <div className="flex items-center gap-3">
-            <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-sky-600 text-white">
+      <header className="border-b border-zinc-200 bg-white pt-safe dark:border-zinc-800 dark:bg-zinc-900">
+        <div className="mx-auto flex max-w-5xl flex-col gap-3 px-3 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-6 sm:py-4">
+          <div className="flex min-w-0 items-center gap-3">
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-sky-600 text-white">
               <Database className="h-4 w-4" aria-hidden />
             </span>
-            <div>
-              <p className="text-base font-semibold">ฐานข้อมูล PostgreSQL</p>
-              <p className="text-xs text-zinc-500">PostgreSQL · Prisma 7 · ตรวจสอบผลที่บันทึกไว้</p>
+            <div className="min-w-0">
+              <p className="truncate text-base font-semibold">ฐานข้อมูล PostgreSQL</p>
+              <p className="truncate text-xs text-zinc-500">
+                PostgreSQL · Prisma 7 · ตรวจสอบผลที่บันทึกไว้
+              </p>
             </div>
           </div>
           <div className="flex items-center gap-2">
@@ -100,14 +102,14 @@ export function DatabasePage() {
               type="button"
               onClick={() => void load()}
               disabled={loading}
-              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-md border border-zinc-200 bg-white px-3 text-sm font-medium hover:bg-zinc-50 disabled:opacity-50 dark:border-zinc-700 dark:bg-zinc-800 dark:hover:bg-zinc-700"
+              className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-md border border-zinc-200 bg-white px-3 text-sm font-medium hover:bg-zinc-50 disabled:opacity-50 dark:border-zinc-700 dark:bg-zinc-800 dark:hover:bg-zinc-700 sm:min-h-[40px] sm:flex-none"
             >
               <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} aria-hidden />
               รีเฟรช
             </button>
             <a
               href="/"
-              className="inline-flex min-h-[40px] items-center rounded-md bg-sky-600 px-3 text-sm font-medium text-white hover:bg-sky-700"
+              className="inline-flex min-h-[44px] flex-1 items-center justify-center rounded-md bg-sky-600 px-3 text-sm font-medium text-white hover:bg-sky-700 sm:min-h-[40px] sm:flex-none"
             >
               กลับหน้าหลัก
             </a>
@@ -115,8 +117,11 @@ export function DatabasePage() {
         </div>
       </header>
 
-      <main className="mx-auto max-w-5xl space-y-6 px-4 py-6 sm:px-6">
-        <section className="rounded-xl border border-zinc-200 bg-white p-5 dark:border-zinc-800 dark:bg-zinc-900">
+      <main data-hero="" className="mx-auto max-w-5xl space-y-6 px-3 py-5 pb-safe sm:px-6 sm:py-6">
+        <section
+          data-hero-item=""
+          className="rounded-xl border border-zinc-200 bg-white p-5 dark:border-zinc-800 dark:bg-zinc-900"
+        >
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <p className="text-sm text-zinc-500">สถานะการเชื่อมต่อ</p>
@@ -141,9 +146,17 @@ export function DatabasePage() {
         </section>
 
         {status?.counts ? (
-          <section>
-            <h2 className="mb-3 text-sm font-semibold text-zinc-600 dark:text-zinc-300">จำนวนข้อมูลในแต่ละตาราง</h2>
-            <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+          <section data-reveal-section="">
+            <h2
+              data-reveal-head=""
+              className="mb-3 text-sm font-semibold text-zinc-600 dark:text-zinc-300"
+            >
+              จำนวนข้อมูลในแต่ละตาราง
+            </h2>
+            <div
+              data-reveal-grid=""
+              className="grid grid-cols-2 gap-3 md:grid-cols-4"
+            >
               {Object.entries(status.counts).map(([key, value]) => (
                 <div key={key} className="rounded-xl border border-zinc-200 bg-white p-4 dark:border-zinc-800 dark:bg-zinc-900">
                   <p className="text-2xl font-bold tabular-nums">{value.toLocaleString()}</p>
@@ -155,7 +168,10 @@ export function DatabasePage() {
         ) : null}
 
         {status?.recentRuns ? (
-          <section className="rounded-xl border border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-900">
+          <section
+            data-reveal-section=""
+            className="rounded-xl border border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-900"
+          >
             <div className="border-b border-zinc-200 px-5 py-3 dark:border-zinc-800">
               <h2 className="text-sm font-semibold">การรันตารางที่บันทึกล่าสุด (10 รายการ)</h2>
             </div>

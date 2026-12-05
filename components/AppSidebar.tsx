@@ -1,6 +1,13 @@
 "use client";
 
-import { BookOpen, LayoutDashboard, Moon, Sun, Upload } from "lucide-react";
+import {
+  BookOpen,
+  LayoutDashboard,
+  Moon,
+  Sparkles,
+  Sun,
+  Upload,
+} from "lucide-react";
 import { useTheme } from "../context/ThemeContext";
 import { useLanguage } from "../context/LanguageContext";
 
@@ -28,8 +35,8 @@ export function AppSidebar({
     "ui-btn flex w-full items-center gap-2.5 rounded-md px-2.5 py-2 text-sm transition-colors";
 
   return (
-    <aside className="app-sidebar no-print fixed inset-y-0 left-0 z-50 hidden w-[220px] flex-col border-r border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-950 md:flex">
-      <div className="border-b border-zinc-200 px-4 py-4 dark:border-zinc-800">
+    <aside className="app-sidebar no-print fixed inset-y-0 left-0 z-50 hidden w-[220px] flex-col border-r border-zinc-200 bg-white dark:border-[var(--ui-line)] dark:bg-[var(--ui-sidebar)] md:flex">
+      <div className="border-b border-zinc-200 px-4 py-4 dark:border-[var(--ui-line)]">
         <p className="font-display text-[0.9375rem] font-semibold tracking-tight text-zinc-900 dark:text-zinc-50">
           {t("app.title")}
         </p>
@@ -45,8 +52,8 @@ export function AppSidebar({
           onClick={onNavigateUpload}
           className={
             view === "upload"
-              ? `${item} border-l-2 border-brand bg-brand-soft font-semibold text-brand dark:border-blue-400 dark:bg-blue-500/15 dark:text-blue-300`
-              : `${item} border-l-2 border-transparent font-medium text-zinc-600 hover:bg-zinc-50 hover:text-zinc-900 dark:text-zinc-300 dark:hover:bg-zinc-900 dark:hover:text-zinc-50`
+              ? `${item} border-l-2 border-brand bg-brand-soft font-semibold text-brand dark:border-[var(--ui-brand)] dark:bg-[var(--ui-brand-soft)] dark:text-[var(--ui-brand)]`
+              : `${item} border-l-2 border-transparent font-medium text-zinc-600 hover:bg-zinc-50 hover:text-zinc-900 dark:text-zinc-300 dark:hover:bg-[var(--ui-bg-muted)] dark:hover:text-zinc-50`
           }
         >
           <Upload className="h-4 w-4 shrink-0" aria-hidden />
@@ -58,8 +65,8 @@ export function AppSidebar({
           onClick={onNavigateDashboard}
           className={
             view === "dashboard"
-              ? `${item} border-l-2 border-brand bg-brand-soft font-semibold text-brand dark:border-blue-400 dark:bg-blue-500/15 dark:text-blue-300`
-              : `${item} border-l-2 border-transparent font-medium text-zinc-600 hover:bg-zinc-50 hover:text-zinc-900 disabled:cursor-not-allowed disabled:opacity-55 dark:text-zinc-300 dark:hover:bg-zinc-900 dark:hover:text-zinc-50`
+              ? `${item} border-l-2 border-brand bg-brand-soft font-semibold text-brand dark:border-[var(--ui-brand)] dark:bg-[var(--ui-brand-soft)] dark:text-[var(--ui-brand)]`
+              : `${item} border-l-2 border-transparent font-medium text-zinc-600 hover:bg-zinc-50 hover:text-zinc-900 disabled:cursor-not-allowed disabled:opacity-55 dark:text-zinc-300 dark:hover:bg-[var(--ui-bg-muted)] dark:hover:text-zinc-50`
           }
         >
           <LayoutDashboard className="h-4 w-4 shrink-0" aria-hidden />
@@ -67,12 +74,20 @@ export function AppSidebar({
         </button>
       </nav>
 
-      <div className="space-y-0.5 border-t border-zinc-200 p-2 dark:border-zinc-800">
+      <div className="space-y-0.5 border-t border-zinc-200 p-2 dark:border-[var(--ui-line)]">
+        <a
+          href="/about"
+          aria-label={t("about.openAria")}
+          className={`${item} border-l-2 border-transparent font-medium text-zinc-600 hover:bg-zinc-50 hover:text-zinc-900 dark:text-zinc-300 dark:hover:bg-[var(--ui-bg-muted)] dark:hover:text-zinc-50`}
+        >
+          <Sparkles className="h-4 w-4 shrink-0" aria-hidden />
+          {t("app.nav.about")}
+        </a>
         <button
           type="button"
           onClick={onOpenGuide}
           aria-label={t("guide.openAria")}
-          className={`${item} border-l-2 border-transparent font-medium text-brand hover:bg-brand-soft dark:text-blue-300 dark:hover:bg-blue-500/10`}
+          className={`${item} border-l-2 border-transparent font-medium text-brand hover:bg-brand-soft dark:text-[var(--ui-brand)] dark:hover:bg-[var(--ui-brand-soft)]`}
         >
           <BookOpen className="h-4 w-4 shrink-0" aria-hidden />
           {t("app.nav.guide")}
@@ -80,7 +95,7 @@ export function AppSidebar({
         <button
           type="button"
           onClick={toggleTheme}
-          className={`${item} w-full border-l-2 border-transparent font-medium text-zinc-600 hover:bg-zinc-50 dark:text-zinc-300 dark:hover:bg-zinc-900 dark:hover:text-zinc-50`}
+          className={`${item} w-full border-l-2 border-transparent font-medium text-zinc-600 hover:bg-zinc-50 dark:text-zinc-300 dark:hover:bg-[var(--ui-bg-muted)] dark:hover:text-zinc-50`}
           aria-label={t("app.themeToggle")}
         >
           {theme === "dark" ? (

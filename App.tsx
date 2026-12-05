@@ -7,6 +7,7 @@ import {
   LayoutDashboard,
   Moon,
   RotateCcw,
+  Sparkles,
   Sun,
   Upload,
 } from "lucide-react";
@@ -15,6 +16,7 @@ import { FileUpload } from "./components/FileUpload";
 import { GuideModal } from "./components/GuideModal";
 import { DashboardErrorBoundary } from "./components/DashboardErrorBoundary";
 import { JudgeDemoBar } from "./components/JudgeDemoBar";
+import { LoginPage } from "./components/LoginPage";
 import { ScheduleDashboard } from "./components/ScheduleDashboard";
 import {
   StepIndicator,
@@ -49,7 +51,7 @@ const SEED_PRESETS = [42, 7, 123, 2026] as const;
 function AppShell() {
   const { t, lang } = useLanguage();
   const { pushToast } = useToast();
-  const { permissions, account } = useDemoAuth();
+  const { permissions, account, ready, isAuthenticated } = useDemoAuth();
   const { theme, toggleTheme } = useTheme();
   const [view, setView] = useState<AppView>("upload");
   const [scheduleResult, setScheduleResult] = useState<ScheduleResult | null>(
@@ -92,6 +94,9 @@ function AppShell() {
 
   useEffect(() => {
     window.scrollTo({ top: 0, left: 0, behavior: "auto" });
+    window.dispatchEvent(
+      new CustomEvent("teambru:motion-rebind", { detail: { view } })
+    );
   }, [view]);
 
   useEffect(() => {
@@ -230,6 +235,18 @@ function AppShell() {
     };
   }, [view, scheduleResult, busy, t]);
 
+  if (!ready) {
+    return (
+      <div className="flex min-h-dvh items-center justify-center bg-[var(--ui-bg)] text-sm font-medium text-zinc-500 dark:bg-[var(--ui-bg)] dark:text-zinc-400">
+        …
+      </div>
+    );
+  }
+
+  if (!isAuthenticated) {
+    return <LoginPage />;
+  }
+
   return (
     <div className="print-root min-h-screen min-w-0 overflow-x-clip bg-[var(--ui-bg)] text-[var(--ui-ink)]">
       <AppSidebar
@@ -255,7 +272,7 @@ function AppShell() {
         <div className="app-shell-nav sticky top-0 z-40 bg-[var(--ui-bg)]">
         <JudgeDemoBar />
 
-        <header className="shrink-0 border-b border-zinc-200 bg-white pt-safe dark:border-zinc-800 dark:bg-zinc-950">
+        <header className="shrink-0 border-b border-zinc-200 bg-white pt-safe dark:border-[var(--ui-line)] dark:bg-[var(--ui-bg)]">
           {busy ? (
             <div className="h-0.5 w-full overflow-hidden bg-zinc-100 dark:bg-zinc-800">
               <div
@@ -290,7 +307,7 @@ function AppShell() {
                       ? "inline-flex items-center gap-1.5 truncate rounded-md border border-emerald-500/20 bg-emerald-500/10 px-2 py-1 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300"
                       : status.tone === "bad"
                         ? "inline-flex items-center gap-1.5 truncate rounded-md border border-rose-500/20 bg-rose-500/10 px-2 py-1 text-[11px] font-semibold text-rose-700 dark:text-rose-300"
-                        : "inline-flex items-center gap-1.5 truncate rounded-md border border-zinc-200 bg-zinc-50 px-2 py-1 text-[11px] font-medium text-zinc-600 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300"
+                        : "inline-flex items-center gap-1.5 truncate rounded-md border border-zinc-200 bg-zinc-50 px-2 py-1 text-[11px] font-medium text-zinc-600 dark:border-[var(--ui-line)] dark:bg-[var(--ui-surface)] dark:text-zinc-300"
                   }
                 >
                   {status.tone === "ok" ? (
@@ -312,7 +329,7 @@ function AppShell() {
                 <button
                   type="button"
                   onClick={toggleTheme}
-                  className="ui-btn inline-flex h-8 w-8 items-center justify-center rounded-md border border-zinc-200 bg-white text-zinc-600 md:hidden dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200"
+                  className="ui-btn inline-flex h-8 w-8 items-center justify-center rounded-md border border-zinc-200 bg-white text-zinc-600 md:hidden dark:border-[var(--ui-line)] dark:bg-[var(--ui-surface)] dark:text-zinc-200"
                   aria-label={t("app.themeToggle")}
                 >
                   {theme === "dark" ? (
@@ -327,21 +344,30 @@ function AppShell() {
             <div className="flex items-center gap-2 overflow-x-auto overflow-y-hidden overscroll-x-contain scrollbar-thin pb-0.5">
               <LanguageSwitcher />
 
+              <a
+                href="/about"
+                aria-label={t("about.openAria")}
+                className="ui-btn hidden min-h-[32px] shrink-0 items-center gap-1.5 rounded-md border border-zinc-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-zinc-700 hover:bg-zinc-50 md:inline-flex dark:border-[var(--ui-line)] dark:bg-[var(--ui-surface)] dark:text-zinc-200 dark:hover:bg-[var(--ui-bg-muted)]"
+              >
+                <Sparkles className="h-3.5 w-3.5 shrink-0" aria-hidden />
+                {t("app.nav.about")}
+              </a>
+
               <button
                 type="button"
                 onClick={openGuide}
                 aria-label={t("guide.openAria")}
-                className="ui-btn inline-flex min-h-[32px] shrink-0 items-center gap-1.5 rounded-md border border-brand/25 bg-brand-soft px-2.5 py-1 text-[11px] font-semibold text-brand hover:bg-brand/10 dark:border-blue-400/30 dark:bg-blue-500/15 dark:text-blue-200 dark:hover:bg-blue-500/25"
+                className="ui-btn hidden min-h-[32px] shrink-0 items-center gap-1.5 rounded-md border border-brand/25 bg-brand-soft px-2.5 py-1 text-[11px] font-semibold text-brand hover:bg-brand/10 md:inline-flex dark:border-[color:var(--ui-brand)]/40 dark:bg-[var(--ui-brand-soft)] dark:text-[var(--ui-brand)] dark:hover:bg-[var(--ui-brand-soft)]"
               >
                 <BookOpen className="h-3.5 w-3.5 shrink-0" aria-hidden />
                 {t("app.nav.guide")}
               </button>
 
-              <details className="shrink-0 rounded-md border border-zinc-200 bg-white dark:border-zinc-700 dark:bg-zinc-900">
+              <details className="shrink-0 rounded-md border border-zinc-200 bg-white dark:border-[var(--ui-line)] dark:bg-[var(--ui-surface)]">
                 <summary className="cursor-pointer list-none px-2.5 py-1.5 text-[11px] font-semibold text-zinc-500 marker:content-none [&::-webkit-details-marker]:hidden">
                   {t("app.advanced")}
                 </summary>
-                <div className="border-t border-zinc-100 px-2 py-1.5 dark:border-zinc-800">
+                <div className="border-t border-zinc-100 px-2 py-1.5 dark:border-[var(--ui-line)]">
                   <label className="flex min-h-[32px] items-center gap-1.5">
                     <span className="text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
                       {t("app.seed")}
@@ -408,7 +434,7 @@ function AppShell() {
 
         <main
           key={view}
-          className={`ui-page flex min-w-0 flex-1 flex-col max-md:pb-16 ${view === "dashboard" ? "print-schedule" : ""}`}
+          className={`ui-page flex min-w-0 flex-1 flex-col max-md:pb-[calc(4.75rem+env(safe-area-inset-bottom,0px))] ${view === "dashboard" ? "print-schedule" : ""}`}
         >
           {view === "upload" ? (
             permissions.canUpload ? (
@@ -427,11 +453,20 @@ function AppShell() {
             />
             ) : (
               <div className="mx-auto max-w-lg p-8">
-                <div className="ui-enter-scale ui-surface border-amber-500/30 bg-amber-50 p-6 dark:bg-amber-950/40">
-                  <h2 className="font-display text-lg font-semibold tracking-tight text-amber-950 dark:text-amber-100">
+                <div
+                  data-hero=""
+                  className="ui-surface border-amber-500/30 bg-amber-50 p-6 dark:bg-amber-950/40"
+                >
+                  <h2
+                    data-hero-item=""
+                    className="font-display text-lg font-semibold tracking-tight text-amber-950 dark:text-amber-100"
+                  >
                     {t("judge.readonly")}
                   </h2>
-                  <p className="mt-2 text-sm leading-relaxed text-amber-900 dark:text-amber-200">
+                  <p
+                    data-hero-item=""
+                    className="mt-2 text-sm leading-relaxed text-amber-900 dark:text-amber-200"
+                  >
                     {t("judge.title")}
                   </p>
                 </div>
@@ -452,16 +487,23 @@ function AppShell() {
             </DashboardErrorBoundary>
           ) : (
             <div className="mx-auto max-w-lg p-8">
-              <div className="ui-enter-scale ui-surface p-6">
-                <h2 className="font-display text-lg font-semibold tracking-tight">
+              <div data-hero="" className="ui-surface p-6">
+                <h2
+                  data-hero-item=""
+                  className="font-display text-lg font-semibold tracking-tight"
+                >
                   {t("app.noScheduleTitle")}
                 </h2>
-                <p className="mt-2 text-sm leading-relaxed text-slate-600 dark:text-slate-400">
+                <p
+                  data-hero-item=""
+                  className="mt-2 text-sm leading-relaxed text-slate-600 dark:text-slate-400"
+                >
                   {t("app.noScheduleBody")}
                 </p>
                 {permissions.canUpload ? (
                   <button
                     type="button"
+                    data-hero-item=""
                     onClick={resetToUpload}
                     className="ui-btn-primary mt-4"
                   >
@@ -473,7 +515,7 @@ function AppShell() {
           )}
         </main>
 
-        <nav className="no-print fixed inset-x-0 bottom-0 z-50 border-t border-zinc-200 bg-white px-2 pt-1.5 md:hidden dark:border-zinc-800 dark:bg-zinc-950 pb-safe">
+        <nav className="no-print fixed inset-x-0 bottom-0 z-50 border-t border-zinc-200 bg-white px-2 pt-1.5 md:hidden dark:border-[var(--ui-line)] dark:bg-[var(--ui-bg)] pb-safe">
           <div className="mx-auto flex max-w-lg gap-1">
             <button
               type="button"
@@ -487,7 +529,7 @@ function AppShell() {
               }}
               className={
                 view === "upload"
-                  ? "ui-btn flex min-h-[48px] flex-1 flex-col items-center justify-center gap-0.5 rounded-md bg-brand-soft text-[10px] font-semibold text-brand dark:bg-blue-500/15 dark:text-blue-300"
+                  ? "ui-btn flex min-h-[48px] flex-1 flex-col items-center justify-center gap-0.5 rounded-md bg-brand-soft text-[10px] font-semibold text-brand dark:bg-[var(--ui-brand-soft)] dark:text-[var(--ui-brand)]"
                   : "ui-btn flex min-h-[48px] flex-1 flex-col items-center justify-center gap-0.5 rounded-md text-[10px] font-medium text-zinc-500 dark:text-zinc-400"
               }
             >
@@ -502,13 +544,21 @@ function AppShell() {
               }}
               className={
                 view === "dashboard"
-                  ? "ui-btn flex min-h-[48px] flex-1 flex-col items-center justify-center gap-0.5 rounded-md bg-brand-soft text-[10px] font-semibold text-brand dark:bg-blue-500/15 dark:text-blue-300"
+                  ? "ui-btn flex min-h-[48px] flex-1 flex-col items-center justify-center gap-0.5 rounded-md bg-brand-soft text-[10px] font-semibold text-brand dark:bg-[var(--ui-brand-soft)] dark:text-[var(--ui-brand)]"
                   : "ui-btn flex min-h-[48px] flex-1 flex-col items-center justify-center gap-0.5 rounded-md text-[10px] font-medium text-zinc-500 disabled:opacity-40 dark:text-zinc-400"
               }
             >
               <LayoutDashboard className="h-4 w-4" />
               {t("app.nav.dashboard")}
             </button>
+            <a
+              href="/about"
+              aria-label={t("about.openAria")}
+              className="ui-btn flex min-h-[48px] flex-1 flex-col items-center justify-center gap-0.5 rounded-md text-[10px] font-medium text-zinc-500 dark:text-zinc-400"
+            >
+              <Sparkles className="h-4 w-4" />
+              {t("app.nav.about")}
+            </a>
             <button
               type="button"
               onClick={openGuide}

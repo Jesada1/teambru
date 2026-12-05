@@ -1,6 +1,13 @@
 "use client";
 
-import { Fragment, useEffect, useMemo, useRef, useState } from "react";
+import {
+  memo,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { Check, Loader2, X } from "lucide-react";
 import { useLanguage } from "../context/LanguageContext";
 import type { TranslationKey } from "../lib/i18n";
@@ -29,51 +36,93 @@ function formatMs(ms: number): string {
   return ms < 1000 ? `${Math.round(ms)} ms` : `${(ms / 1000).toFixed(1)} s`;
 }
 
-/** Tiny JSON syntax highlighter (keys / strings / numbers / literals). */
+/** Tiny JSON syntax highlighter → HTML string (avoids thousands of React nodes). */
 const JSON_TOKEN_RE =
   /("(?:\\.|[^"\\])*")(\s*:)?|\b(true|false|null)\b|(-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)/g;
 
-function highlightJson(text: string) {
-  const out: JSX.Element[] = [];
+function escapeHtml(s: string): string {
+  return s
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;");
+}
+
+function highlightJsonHtml(text: string): string {
+  let out = "";
   let last = 0;
-  let k = 0;
   for (const m of text.matchAll(JSON_TOKEN_RE)) {
     const idx = m.index ?? 0;
-    if (idx > last) out.push(<Fragment key={k++}>{text.slice(last, idx)}</Fragment>);
+    if (idx > last) out += escapeHtml(text.slice(last, idx));
     const [full, str, colon, lit, num] = m;
     if (str && colon) {
-      out.push(
-        <span key={k++} className="text-sky-300">
-          {str}
-        </span>
-      );
-      out.push(<Fragment key={k++}>{colon}</Fragment>);
+      out += `<span class="text-sky-300">${escapeHtml(str)}</span>${escapeHtml(colon)}`;
     } else if (str) {
-      out.push(
-        <span key={k++} className="text-emerald-300">
-          {str}
-        </span>
-      );
+      out += `<span class="text-emerald-300">${escapeHtml(str)}</span>`;
     } else if (lit) {
-      out.push(
-        <span key={k++} className="text-fuchsia-300">
-          {lit}
-        </span>
-      );
+      out += `<span class="text-fuchsia-300">${escapeHtml(lit)}</span>`;
     } else if (num) {
-      out.push(
-        <span key={k++} className="text-amber-300">
-          {num}
-        </span>
-      );
+      out += `<span class="text-amber-300">${escapeHtml(num)}</span>`;
     } else {
-      out.push(<Fragment key={k++}>{full}</Fragment>);
+      out += escapeHtml(full);
     }
     last = idx + full.length;
   }
-  if (last < text.length) out.push(<Fragment key={k++}>{text.slice(last)}</Fragment>);
+  if (last < text.length) out += escapeHtml(text.slice(last));
   return out;
 }
+
+type LenisCtl = { stop: () => void; start: () => void };
+
+function getLenis(): LenisCtl | undefined {
+  return (window as Window & { __teambruLenis?: LenisCtl }).__teambruLenis;
+}
+
+/** Isolated JSON pane — does not re-render on progress RAF ticks. */
+const JsonCodePane = memo(function JsonCodePane({
+  html,
+  fileName,
+  pinToBottom,
+}: {
+  html: string;
+  fileName: string;
+  pinToBottom: boolean;
+}) {
+  const preRef = useRef<HTMLPreElement | null>(null);
+  const pinnedRef = useRef(true);
+
+  const onScroll = useCallback(() => {
+    const el = preRef.current;
+    if (!el) return;
+    const dist = el.scrollHeight - el.scrollTop - el.clientHeight;
+    pinnedRef.current = dist < 48;
+  }, []);
+
+  useEffect(() => {
+    const el = preRef.current;
+    if (!el || !pinToBottom || !pinnedRef.current) return;
+    el.scrollTop = el.scrollHeight;
+  }, [html, pinToBottom]);
+
+  return (
+    <div className="solve-json-shell overflow-hidden rounded-lg border border-zinc-800 bg-zinc-950">
+      <div className="flex items-center gap-1.5 border-b border-zinc-800 bg-zinc-900 px-3 py-1.5">
+        <span className="h-2 w-2 rounded-full bg-rose-400/80" />
+        <span className="h-2 w-2 rounded-full bg-amber-400/80" />
+        <span className="h-2 w-2 rounded-full bg-emerald-400/80" />
+        <span className="ml-2 font-mono text-[10px] text-zinc-400">{fileName}</span>
+      </div>
+      <pre
+        ref={preRef}
+        data-testid="solve-json"
+        data-lenis-prevent=""
+        data-lenis-prevent-wheel=""
+        onScroll={onScroll}
+        className="solve-json-scroll max-h-52 min-h-[9rem] overflow-auto overscroll-contain p-3 font-mono text-[11px] leading-relaxed text-zinc-300 sm:max-h-[22rem]"
+        dangerouslySetInnerHTML={{ __html: html }}
+      />
+    </div>
+  );
+});
 
 /** Full-viewport loading page while the CSP solver builds the timetable. */
 export function SolveLoadingOverlay({
@@ -94,7 +143,6 @@ export function SolveLoadingOverlay({
   const [events, setEvents] = useState<SolveEvent[]>([]);
   const [jsonTab, setJsonTab] = useState<"request" | "log">("request");
   const [elapsed, setElapsed] = useState(0);
-  const logRef = useRef<HTMLPreElement | null>(null);
 
   /** Smoothly chase the real percent so the bar slides with the number. */
   useEffect(() => {
@@ -122,8 +170,11 @@ export function SolveLoadingOverlay({
   useEffect(() => {
     const prev = document.body.style.overflow;
     document.body.style.overflow = "hidden";
+    const lenis = getLenis();
+    lenis?.stop();
     return () => {
       document.body.style.overflow = prev;
+      lenis?.start();
     };
   }, []);
 
@@ -153,28 +204,33 @@ export function SolveLoadingOverlay({
   const fill = Math.max(0, Math.min(100, visualPct)) / 100;
   const finished = target >= 100;
 
-  const jsonText = useMemo(() => {
-    const data =
-      jsonTab === "request"
-        ? payload ?? { note: "no payload" }
-        : {
+  const requestHtml = useMemo(
+    () =>
+      highlightJsonHtml(
+        JSON.stringify(payload ?? { note: "no payload" }, null, 2)
+      ),
+    [payload]
+  );
+
+  const logHtml = useMemo(
+    () =>
+      highlightJsonHtml(
+        JSON.stringify(
+          {
             status: finished ? "done" : "running",
             progress: Math.floor(target),
             stage: SOLVE_STAGES[stageIdx]!.id,
             elapsedMs: elapsed,
             events,
-          };
-    return JSON.stringify(data, null, 2);
-  }, [jsonTab, payload, target, finished, stageIdx, elapsed, events]);
+          },
+          null,
+          2
+        )
+      ),
+    [finished, target, stageIdx, elapsed, events]
+  );
 
-  const highlighted = useMemo(() => highlightJson(jsonText), [jsonText]);
-
-  /** Keep the live log pinned to the newest event. */
-  useEffect(() => {
-    if (jsonTab === "log" && logRef.current) {
-      logRef.current.scrollTop = logRef.current.scrollHeight;
-    }
-  }, [jsonTab, jsonText]);
+  const jsonHtml = jsonTab === "request" ? requestHtml : logHtml;
 
   const stageLabel = (id: string) =>
     t(
@@ -188,7 +244,7 @@ export function SolveLoadingOverlay({
 
   return (
     <div
-      className="ui-modal-backdrop fixed inset-0 z-[80] flex items-center justify-center bg-zinc-950/55 p-3 backdrop-blur-md sm:p-4"
+      className="fixed inset-0 z-[80] flex items-center justify-center bg-zinc-950/60 p-3 sm:p-4"
       role="alertdialog"
       aria-busy="true"
       aria-live="polite"
@@ -198,7 +254,7 @@ export function SolveLoadingOverlay({
       aria-valuemin={0}
       aria-valuemax={100}
     >
-      <div className="ui-modal-panel flex max-h-full w-full max-w-md flex-col overflow-hidden rounded-xl border border-zinc-200 bg-white shadow-2xl dark:border-zinc-700 dark:bg-zinc-900 sm:max-w-3xl">
+      <div className="flex max-h-full w-full max-w-md flex-col overflow-hidden rounded-xl border border-zinc-200 bg-white shadow-2xl dark:border-zinc-700 dark:bg-zinc-900 sm:max-w-3xl">
         {/* Header + progress (always visible) */}
         <div className="shrink-0 space-y-3 border-b border-zinc-100 bg-zinc-50/70 px-4 py-3 dark:border-zinc-800 dark:bg-zinc-900 sm:px-5 sm:py-4">
           <div className="flex items-center justify-between gap-3">
@@ -273,7 +329,11 @@ export function SolveLoadingOverlay({
         </div>
 
         {/* Body: steps + JSON (scrolls on small screens) */}
-        <div className="grid min-h-0 flex-1 gap-4 overflow-y-auto px-4 py-4 sm:grid-cols-[minmax(0,5fr)_minmax(0,6fr)] sm:px-5">
+        <div
+          data-lenis-prevent=""
+          data-lenis-prevent-wheel=""
+          className="grid min-h-0 flex-1 gap-4 overflow-y-auto overscroll-contain px-4 py-4 sm:grid-cols-[minmax(0,5fr)_minmax(0,6fr)] sm:px-5"
+        >
           <div className="min-w-0">
             <p className="mb-2 text-[11px] font-bold uppercase tracking-wider text-zinc-400">
               {t("loading.stagesTitle")}
@@ -366,23 +426,13 @@ export function SolveLoadingOverlay({
                 {t("loading.json.log")}
               </button>
             </div>
-            <div className="overflow-hidden rounded-lg border border-zinc-800 bg-zinc-950">
-              <div className="flex items-center gap-1.5 border-b border-zinc-800 bg-zinc-900 px-3 py-1.5">
-                <span className="h-2 w-2 rounded-full bg-rose-400/80" />
-                <span className="h-2 w-2 rounded-full bg-amber-400/80" />
-                <span className="h-2 w-2 rounded-full bg-emerald-400/80" />
-                <span className="ml-2 font-mono text-[10px] text-zinc-400">
-                  {jsonTab === "request" ? "request.json" : "progress.log.json"}
-                </span>
-              </div>
-              <pre
-                ref={logRef}
-                data-testid="solve-json"
-                className="max-h-52 min-h-[9rem] overflow-auto p-3 font-mono text-[11px] leading-relaxed text-zinc-300 sm:max-h-[22rem]"
-              >
-                {highlighted}
-              </pre>
-            </div>
+            <JsonCodePane
+              html={jsonHtml}
+              fileName={
+                jsonTab === "request" ? "request.json" : "progress.log.json"
+              }
+              pinToBottom={jsonTab === "log"}
+            />
           </div>
         </div>
 

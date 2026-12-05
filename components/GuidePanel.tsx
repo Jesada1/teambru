@@ -137,9 +137,10 @@ export function GuidePanel() {
   }, []);
 
   return (
-    <div className="space-y-8">
-      {/* Hero */}
-      <div className="relative overflow-hidden rounded-2xl border border-brand/20 bg-gradient-to-br from-brand-soft via-white to-white p-5 dark:border-blue-500/25 dark:from-blue-950/50 dark:via-zinc-900 dark:to-zinc-900 sm:p-6">
+    /* gap (not space-y): margin-top on sticky creates a hole under the modal header */
+    <div className="flex flex-col gap-8">
+      {/* Hero — static (no GSAP; keeps modal/page scroll smooth) */}
+      <div className="relative overflow-hidden rounded border border-brand/30 bg-brand-soft p-5 dark:border-blue-500/30 dark:bg-blue-950/40 sm:p-6">
         <div
           aria-hidden
           className="pointer-events-none absolute -right-10 -top-10 h-40 w-40 rounded-full bg-brand/10 blur-2xl dark:bg-blue-500/15"
@@ -180,10 +181,10 @@ export function GuidePanel() {
         </ol>
       </div>
 
-      {/* Section pills */}
+      {/* Section pills — flush under modal/page chrome while scrolling */}
       <nav
         aria-label={g.hero.title}
-        className="sticky top-0 z-10 -mx-1 border-b border-zinc-200 bg-white/90 px-1 py-2 backdrop-blur dark:border-zinc-800 dark:bg-zinc-950/90"
+        className="guide-section-nav sticky top-0 z-10 -mx-4 border-b border-zinc-200 bg-white px-4 py-2 dark:border-zinc-800 dark:bg-zinc-950 sm:-mx-6 sm:px-6"
       >
         <div className="flex gap-1.5 overflow-x-auto scrollbar-thin">
           {SECTION_ORDER.map((id) => (
