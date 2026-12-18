@@ -329,15 +329,31 @@ export function RequirementsFormModal({
     // nested scroller onto the main thread. Drop those listeners while the
     // dialog is open so the list can scroll on the compositor at 144Hz.
     const vs = pageLenis?.virtualScroll;
-    const wheelOpts = { passive: false } as const;
+    const wheelOpts: AddEventListenerOptions = { passive: false };
     if (vs) {
-      vs.element.removeEventListener("wheel", vs.onWheel, wheelOpts);
-      vs.element.removeEventListener("touchstart", vs.onTouchStart, wheelOpts);
-      vs.element.removeEventListener("touchmove", vs.onTouchMove, wheelOpts);
-      vs.element.removeEventListener("touchend", vs.onTouchEnd, wheelOpts);
+      vs.element.removeEventListener(
+        "wheel",
+        vs.onWheel as EventListener,
+        wheelOpts
+      );
+      vs.element.removeEventListener(
+        "touchstart",
+        vs.onTouchStart as EventListener,
+        wheelOpts
+      );
+      vs.element.removeEventListener(
+        "touchmove",
+        vs.onTouchMove as EventListener,
+        wheelOpts
+      );
+      vs.element.removeEventListener(
+        "touchend",
+        vs.onTouchEnd as EventListener,
+        wheelOpts
+      );
     }
     const backdrop = backdropRef.current;
-    const blockBackdrop = (event: WheelEvent | TouchEvent) => {
+    const blockBackdrop = (event: Event) => {
       event.preventDefault();
     };
     backdrop?.addEventListener("wheel", blockBackdrop, wheelOpts);
@@ -347,10 +363,26 @@ export function RequirementsFormModal({
       backdrop?.removeEventListener("wheel", blockBackdrop);
       backdrop?.removeEventListener("touchmove", blockBackdrop);
       if (vs) {
-        vs.element.addEventListener("wheel", vs.onWheel, wheelOpts);
-        vs.element.addEventListener("touchstart", vs.onTouchStart, wheelOpts);
-        vs.element.addEventListener("touchmove", vs.onTouchMove, wheelOpts);
-        vs.element.addEventListener("touchend", vs.onTouchEnd, wheelOpts);
+        vs.element.addEventListener(
+          "wheel",
+          vs.onWheel as EventListener,
+          wheelOpts
+        );
+        vs.element.addEventListener(
+          "touchstart",
+          vs.onTouchStart as EventListener,
+          wheelOpts
+        );
+        vs.element.addEventListener(
+          "touchmove",
+          vs.onTouchMove as EventListener,
+          wheelOpts
+        );
+        vs.element.addEventListener(
+          "touchend",
+          vs.onTouchEnd as EventListener,
+          wheelOpts
+        );
       }
       body.style.overflow = prev.bodyOverflow;
       body.style.position = prev.bodyPosition;
