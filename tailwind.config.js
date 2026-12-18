@@ -22,26 +22,22 @@ module.exports = {
       },
       fontFamily: {
         display: [
-          "Lexend",
-          "Anuphan",
+          '"LINE Seed Sans TH"',
           "ui-sans-serif",
           "system-ui",
           "sans-serif",
         ],
         sans: [
-          "Anuphan",
-          "Source Sans 3",
-          "Noto Sans Thai",
+          '"LINE Seed Sans TH"',
           "ui-sans-serif",
           "system-ui",
           "sans-serif",
         ],
       },
       boxShadow: {
-        /* Flat design: borders over soft elevation */
-        soft: "none",
-        lift: "none",
-        glow: "none",
+        soft: "0 1px 3px rgb(16 24 40 / 0.08), 0 1px 2px rgb(16 24 40 / 0.04)",
+        lift: "0 4px 12px -4px rgb(16 24 40 / 0.1), 0 2px 4px -2px rgb(16 24 40 / 0.06)",
+        glow: "0 0 0 3px rgb(37 99 235 / 0.12)",
       },
       keyframes: {
         "fade-up": {
@@ -82,8 +78,8 @@ module.exports = {
         soft: "ease-out",
       },
       borderRadius: {
-        xl: "0.5rem",
-        "2xl": "0.625rem",
+        xl: "0.75rem",
+        "2xl": "1rem",
       },
     },
   },

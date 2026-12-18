@@ -173,6 +173,13 @@ export function checkFeasibility(input: ScheduleInput): FeasibilityReport {
         message: `ห้อง ${room.name} ถูกกำหนดให้ ${pinnedDemand} คาบ แต่ว่างได้เพียง ${available} คาบ (ขาด ${shortfall})`,
         params: { room: room.name, demand: pinnedDemand, available, shortfall },
       });
+    } else if (pinnedDemand > 0 && pinnedDemand === available) {
+      issues.push({
+        severity: "WARN",
+        code: "ROOM_NO_SLACK",
+        message: `ห้อง ${room.name} ถูกกำหนดไว้เต็มทุกคาบที่ว่าง (${pinnedDemand}/${available}) ไม่มีช่องสำรอง`,
+        params: { room: room.name, demand: pinnedDemand, available },
+      });
     }
     return {
       roomId: room.id,
@@ -241,6 +248,13 @@ export function checkFeasibility(input: ScheduleInput): FeasibilityReport {
         message: `${t.name} มีคาบสอน ${demand} คาบ แต่ว่างได้เพียง ${available} คาบ`,
         params: { teacher: t.name, demand, available },
       });
+    } else if (demand > 0 && demand === available) {
+      issues.push({
+        severity: "WARN",
+        code: "TEACHER_NO_SLACK",
+        message: `${t.name} ใช้เวลาว่างครบทุกคาบ (${demand}/${available}) ไม่มีช่องสำรองถ้าต้องหลบห้องหรือกลุ่ม`,
+        params: { teacher: t.name, demand, available },
+      });
     }
     if (minHours != null) {
       minTotal += minHours;
@@ -276,9 +290,29 @@ export function checkFeasibility(input: ScheduleInput): FeasibilityReport {
         message: `กลุ่ม ${g.groupName} มีคาบเรียน ${demand} คาบ แต่ว่างได้เพียง ${available} คาบ`,
         params: { group: g.groupName, demand, available },
       });
+    } else if (demand > 0 && demand === available) {
+      issues.push({
+        severity: "WARN",
+        code: "GROUP_NO_SLACK",
+        message: `กลุ่ม ${g.groupName} เต็มทุกคาบที่ว่าง (${demand}/${available}) ไม่มีช่องสำรอง`,
+        params: { group: g.groupName, demand, available },
+      });
     }
     return { groupId: g.id, name: g.groupName, available, demand, shortfall };
   });
+
+  const unknownSize = input.classGroups.filter((g) => !(g.studentCount > 0));
+  if (unknownSize.length > 0) {
+    issues.push({
+      severity: "WARN",
+      code: "CAPACITY_UNKNOWN",
+      message: `ยังไม่รู้จำนวนนักเรียน ${unknownSize.length} กลุ่ม จึงตรวจความจุห้องไม่ได้`,
+      params: {
+        n: unknownSize.length,
+        groups: unknownSize.map((g) => g.groupName).slice(0, 4).join(", "),
+      },
+    });
+  }
 
   // ── Global totals (merged so one shortage is shown once) ─────────
   const totalDemandPeriods = input.subjects.reduce(

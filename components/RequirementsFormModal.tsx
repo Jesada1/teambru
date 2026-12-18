@@ -1,8 +1,15 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type AnimationEvent,
+} from "react";
+import { createPortal } from "react-dom";
 import { Plus, Trash2, X } from "lucide-react";
-import { RevealLines, RevealTextLines } from "./RevealLines";
 import { useLanguage } from "../context/LanguageContext";
 import {
   DAY_TH,
@@ -12,40 +19,37 @@ import {
   emptyTimedRow,
   findSubjectRoomLockConflicts,
   type DayCode,
+  countByCategory,
+  firstFilledCategory,
+  formOptionsFromUploadState,
+  type ParsedUploadState,
+  type RequirementsCategory,
   type RequirementsFormState,
   type TimePreset,
   type TimedConstraintRow,
-} from "../lib/buildRequirementsText";
-import type { ParsedUploadState } from "../lib/parseUploadFile";
+} from "../services/uploadService";
 
 export type RequirementsFormModalProps = {
   open: boolean;
   onClose: () => void;
   onApply: (text: string, form: RequirementsFormState) => void;
   initialForm?: RequirementsFormState;
+  /** Tab to show on open; defaults to the first category that has items */
+  initialCategory?: RequirementsCategory;
+  /** Set when `initialForm` was derived from the free-text AI Prompt */
+  importInfo?: { mapped: number; unmapped: number } | null;
   state: ParsedUploadState;
 };
-
-type CategoryId =
-  | "teacher"
-  | "room"
-  | "group"
-  | "activity"
-  | "subject"
-  | "defaultRoom"
-  | "notes";
 
 const DAYS: DayCode[] = ["MON", "TUE", "WED", "THU", "FRI"];
 
 const fieldClass =
   "mt-1 min-h-[44px] w-full rounded-md border border-zinc-200 bg-white px-3 py-2 text-sm text-zinc-900 outline-none focus:border-emerald-600/50 focus:ring-2 focus:ring-emerald-600/15";
 
-function optionLabel(row: Record<string, unknown>, fallbackKeys: string[]): string {
-  for (const key of fallbackKeys) {
-    const v = row[key];
-    if (typeof v === "string" && v.trim()) return v.trim();
-  }
-  return String(row.id ?? "");
+/** Keep a value imported from the prompt selectable even if it is not in the upload. */
+function withCurrent(options: string[], current: string | undefined): string[] {
+  const v = (current ?? "").trim();
+  return v && !options.includes(v) ? [v, ...options] : options;
 }
 
 function TimedRowsEditor({
@@ -73,7 +77,7 @@ function TimedRowsEditor({
   };
 
   return (
-    <div className="ui-reveal-lines space-y-3">
+    <div className="space-y-3">
       {rows.length === 0 ? (
         <p className="rounded-lg border border-dashed border-zinc-200 bg-zinc-50 px-3 py-3 text-sm text-zinc-500 dark:border-zinc-700 dark:bg-zinc-900/50 dark:text-zinc-400">
           {t("reqForm.emptyRows")}
@@ -97,7 +101,7 @@ function TimedRowsEditor({
                   className={fieldClass}
                 >
                   <option value="">{targetPlaceholder}</option>
-                  {targetOptions.map((opt) => (
+                  {withCurrent(targetOptions, row.target).map((opt) => (
                     <option key={opt} value={opt}>
                       {opt}
                     </option>
@@ -126,7 +130,7 @@ function TimedRowsEditor({
                   className={fieldClass}
                 >
                   <option value="">{t("reqForm.roomForSubjectPick")}</option>
-                  {roomOptions.map((opt) => (
+                  {withCurrent(roomOptions, row.room).map((opt) => (
                     <option key={opt} value={opt}>
                       {opt}
                     </option>
@@ -236,66 +240,176 @@ export function RequirementsFormModal({
   onClose,
   onApply,
   initialForm,
+  initialCategory,
+  importInfo,
   state,
 }: RequirementsFormModalProps) {
   const { t } = useLanguage();
   const [form, setForm] = useState<RequirementsFormState>(
     initialForm ?? emptyRequirementsForm()
   );
-  const [category, setCategory] = useState<CategoryId>("teacher");
+  const [category, setCategory] = useState<RequirementsCategory>(
+    () =>
+      initialCategory ??
+      firstFilledCategory(initialForm ?? emptyRequirementsForm()) ??
+      "teacher"
+  );
+
+  const backdropRef = useRef<HTMLButtonElement>(null);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const [shown, setShown] = useState(open);
+  const [closing, setClosing] = useState(false);
+  const [idle, setIdle] = useState(false);
 
   useEffect(() => {
     if (!open) return;
-    setForm(initialForm ?? emptyRequirementsForm());
-    setCategory("teacher");
-    const prev = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    return () => {
-      document.body.style.overflow = prev;
-    };
-  }, [open, initialForm]);
+    setShown(true);
+    setClosing(false);
+    setIdle(false);
+  }, [open]);
 
-  const teacherOptions = useMemo(
-    () =>
-      state.teachers
-        .map((r) => optionLabel(r, ["name", "id"]))
-        .filter(Boolean),
-    [state.teachers]
-  );
-  const roomOptions = useMemo(
-    () =>
-      state.rooms.map((r) => optionLabel(r, ["name", "id"])).filter(Boolean),
-    [state.rooms]
-  );
-  const groupOptions = useMemo(
-    () =>
-      state.classGroups
-        .map((r) => optionLabel(r, ["groupName", "name", "id"]))
-        .filter(Boolean),
-    [state.classGroups]
-  );
-  const subjectOptions = useMemo(
-    () =>
-      state.subjects
-        .map((r) => {
-          const code = typeof r.code === "string" ? r.code.trim() : "";
-          const name = typeof r.name === "string" ? r.name.trim() : "";
-          if (code && name) return `${code} ${name}`;
-          return code || name;
-        })
-        .filter(Boolean),
-    [state.subjects]
+  useEffect(() => {
+    if (open || !shown) return;
+    setClosing(true);
+  }, [open, shown]);
+
+  const finishClose = useCallback(() => {
+    setShown(false);
+    setClosing(false);
+    setIdle(false);
+    onClose();
+  }, [onClose]);
+
+  const requestClose = useCallback(() => {
+    if (closing) return;
+    setClosing(true);
+  }, [closing]);
+
+  useEffect(() => {
+    if (!open) return;
+    const start = initialForm ?? emptyRequirementsForm();
+    setForm(start);
+    setCategory(initialCategory ?? firstFilledCategory(start) ?? "teacher");
+  }, [open, initialForm, initialCategory]);
+
+  useEffect(() => {
+    if (!shown) return;
+    const body = document.body;
+    const html = document.documentElement;
+    const scrollY = window.scrollY;
+    const prev = {
+      bodyOverflow: body.style.overflow,
+      bodyPosition: body.style.position,
+      bodyTop: body.style.top,
+      bodyWidth: body.style.width,
+      htmlOverflow: html.style.overflow,
+    };
+    body.style.overflow = "hidden";
+    body.style.position = "fixed";
+    body.style.top = `-${scrollY}px`;
+    body.style.width = "100%";
+    html.style.overflow = "hidden";
+    const pageLenis = (
+      window as Window & {
+        __teambruLenis?: {
+          stop: () => void;
+          start: () => void;
+          virtualScroll?: {
+            element: EventTarget;
+            onWheel: (event: WheelEvent) => void;
+            onTouchStart: (event: TouchEvent) => void;
+            onTouchMove: (event: TouchEvent) => void;
+            onTouchEnd: (event: TouchEvent) => void;
+          };
+        };
+      }
+    ).__teambruLenis;
+    pageLenis?.stop();
+    // Lenis listens for wheel on window with passive:false, which forces every
+    // nested scroller onto the main thread. Drop those listeners while the
+    // dialog is open so the list can scroll on the compositor at 144Hz.
+    const vs = pageLenis?.virtualScroll;
+    const wheelOpts = { passive: false } as const;
+    if (vs) {
+      vs.element.removeEventListener("wheel", vs.onWheel, wheelOpts);
+      vs.element.removeEventListener("touchstart", vs.onTouchStart, wheelOpts);
+      vs.element.removeEventListener("touchmove", vs.onTouchMove, wheelOpts);
+      vs.element.removeEventListener("touchend", vs.onTouchEnd, wheelOpts);
+    }
+    const backdrop = backdropRef.current;
+    const blockBackdrop = (event: WheelEvent | TouchEvent) => {
+      event.preventDefault();
+    };
+    backdrop?.addEventListener("wheel", blockBackdrop, wheelOpts);
+    backdrop?.addEventListener("touchmove", blockBackdrop, wheelOpts);
+
+    return () => {
+      backdrop?.removeEventListener("wheel", blockBackdrop);
+      backdrop?.removeEventListener("touchmove", blockBackdrop);
+      if (vs) {
+        vs.element.addEventListener("wheel", vs.onWheel, wheelOpts);
+        vs.element.addEventListener("touchstart", vs.onTouchStart, wheelOpts);
+        vs.element.addEventListener("touchmove", vs.onTouchMove, wheelOpts);
+        vs.element.addEventListener("touchend", vs.onTouchEnd, wheelOpts);
+      }
+      body.style.overflow = prev.bodyOverflow;
+      body.style.position = prev.bodyPosition;
+      body.style.top = prev.bodyTop;
+      body.style.width = prev.bodyWidth;
+      html.style.overflow = prev.htmlOverflow;
+      window.scrollTo(0, scrollY);
+      pageLenis?.start();
+    };
+  }, [shown]);
+
+  useEffect(() => {
+    if (!open) return;
+    const scroller = scrollRef.current;
+    if (scroller) scroller.scrollTop = 0;
+  }, [open, category]);
+
+  useEffect(() => {
+    if (!shown) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") requestClose();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [shown, requestClose]);
+
+  const onSheetAnimEnd = (event: AnimationEvent<HTMLElement>) => {
+    if (event.target !== event.currentTarget) return;
+    if (closing) {
+      finishClose();
+      return;
+    }
+    setIdle(true);
+  };
+
+  const {
+    teachers: teacherOptions,
+    rooms: roomOptions,
+    groups: groupOptions,
+    subjects: subjectOptions,
+  } = useMemo(() => formOptionsFromUploadState(state), [state]);
+  const activityRoomChoices = useMemo(
+    () => [
+      ...form.activityOnlyRooms.filter((r) => !roomOptions.includes(r)),
+      ...roomOptions,
+    ],
+    [form.activityOnlyRooms, roomOptions]
   );
 
   const previewText = useMemo(() => buildRequirementsText(form), [form]);
   const count = countFormConstraints(form);
+  const categoryCounts = useMemo(() => countByCategory(form), [form]);
   const roomConflicts = useMemo(
     () => findSubjectRoomLockConflicts(form),
     [form]
   );
   const hasRoomConflict = roomConflicts.length > 0;
 
-  const categories: Array<{ id: CategoryId; label: string }> = [
+  const categories: Array<{ id: RequirementsCategory; label: string }> = [
     { id: "teacher", label: t("reqForm.cat.teacher") },
     { id: "room", label: t("reqForm.cat.room") },
     { id: "group", label: t("reqForm.cat.group") },
@@ -305,25 +419,30 @@ export function RequirementsFormModal({
     { id: "notes", label: t("reqForm.cat.notes") },
   ];
 
-  if (!open) return null;
+  if (!shown || typeof document === "undefined") return null;
 
-  return (
+  return createPortal(
     <div
-      className="fixed inset-0 z-[70] flex items-end justify-center md:items-center"
+      className="no-print fixed inset-0 z-[70] flex items-end justify-center overscroll-none md:p-6"
       role="dialog"
       aria-modal="true"
       aria-labelledby="req-form-title"
     >
       <button
+        ref={backdropRef}
         type="button"
-        className="ui-modal-backdrop absolute inset-0 bg-zinc-950/45 backdrop-blur-md"
+        className={`req-form-backdrop absolute inset-0${closing ? " is-closing" : ""}`}
         aria-label={t("reqForm.close")}
-        onClick={onClose}
+        onClick={requestClose}
+        disabled={closing}
       />
-      <aside className="ui-modal-panel relative flex max-h-[92dvh] w-full flex-col rounded-t-xl border border-zinc-200 bg-white pb-safe dark:border-zinc-700 dark:bg-zinc-900 md:max-h-[90vh] md:max-w-2xl md:rounded-lg md:pb-0">
+      <aside
+        onAnimationEnd={onSheetAnimEnd}
+        className={`req-form-panel relative flex max-h-[92dvh] min-h-0 w-full flex-col overflow-hidden rounded-t-2xl border border-zinc-200 bg-white pb-safe shadow-2xl dark:border-zinc-700 dark:bg-zinc-900 md:max-h-[min(90vh,880px)] md:max-w-2xl md:rounded-2xl md:pb-0${closing ? " is-closing" : idle ? " req-form-panel--idle" : ""}`}
+      >
         <div className="mx-auto mt-2 h-1 w-10 shrink-0 rounded-full bg-zinc-200 md:hidden dark:bg-zinc-700" />
         <div className="flex items-start justify-between gap-3 border-b border-zinc-200 px-4 py-3 dark:border-zinc-800">
-          <RevealLines className="min-w-0 flex-1">
+          <div className="min-w-0 flex-1">
             <p className="text-[11px] font-semibold uppercase tracking-wider text-brand">
               {t("reqForm.badge")}
             </p>
@@ -336,17 +455,20 @@ export function RequirementsFormModal({
             <p className="mt-1 text-sm text-zinc-600 dark:text-zinc-400">
               {t("reqForm.subtitle")}
             </p>
-          </RevealLines>
+          </div>
           <button
             type="button"
-            onClick={onClose}
-            className="ui-btn inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg border border-transparent text-zinc-500 hover:bg-zinc-50"
+            onClick={requestClose}
+            disabled={closing}
+            className="ui-btn inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg border border-transparent text-zinc-500 hover:bg-zinc-50 disabled:opacity-50"
           >
             <X className="h-4 w-4" aria-hidden />
           </button>
         </div>
 
-        <div className="ui-reveal-lines flex gap-1.5 overflow-x-auto border-b border-zinc-200/80 px-3 py-2 scrollbar-thin">
+        <div
+          className="flex shrink-0 gap-1.5 overflow-x-auto overflow-y-hidden overscroll-x-contain border-b border-zinc-200/80 px-3 py-2 scrollbar-thin"
+        >
           {categories.map((c) => (
             <button
               key={c.id}
@@ -359,14 +481,48 @@ export function RequirementsFormModal({
               }
             >
               {c.label}
+              {categoryCounts[c.id] > 0 ? (
+                <span
+                  className={
+                    category === c.id
+                      ? "ml-1.5 inline-block rounded-full bg-white/20 px-1.5 py-0.5 text-[10px] leading-none tabular-nums"
+                      : "ml-1.5 inline-block rounded-full bg-emerald-600/10 px-1.5 py-0.5 text-[10px] leading-none tabular-nums text-emerald-700 dark:text-emerald-300"
+                  }
+                >
+                  {categoryCounts[c.id]}
+                </span>
+              ) : null}
             </button>
           ))}
         </div>
 
+        {importInfo ? (
+          <div
+            className="border-b border-sky-500/20 bg-sky-500/5 px-4 py-2.5 text-xs leading-relaxed text-sky-900 dark:text-sky-100"
+            role="status"
+          >
+            <p className="font-semibold">
+              {t("reqForm.imported", { n: importInfo.mapped })}
+            </p>
+            {importInfo.unmapped > 0 ? (
+              <p className="mt-0.5">
+                {t("reqForm.importedNotes", { n: importInfo.unmapped })}
+              </p>
+            ) : null}
+            <p className="mt-0.5 text-sky-800/80 dark:text-sky-200/80">
+              {t("reqForm.importedHint")}
+            </p>
+          </div>
+        ) : null}
+
         <div
-          key={category}
-          className="ui-reveal-lines flex-1 space-y-3 overflow-y-auto p-4"
+          ref={scrollRef}
+          data-lenis-prevent=""
+          data-lenis-prevent-wheel=""
+          data-lenis-prevent-touch=""
+          className="req-form-scroll min-h-0 flex-1"
         >
+        <div key={category} className="space-y-3 p-4">
           {category === "teacher" ? (
             <>
               <p className="text-sm text-zinc-600">{t("reqForm.help.teacher")}</p>
@@ -409,8 +565,8 @@ export function RequirementsFormModal({
           {category === "activity" ? (
             <>
               <p className="text-sm text-zinc-600">{t("reqForm.help.activity")}</p>
-              <div className="ui-reveal-lines space-y-2">
-                {roomOptions.map((room) => {
+              <div className="space-y-2">
+                {activityRoomChoices.map((room) => {
                   const checked = form.activityOnlyRooms.includes(room);
                   return (
                     <label
@@ -437,7 +593,7 @@ export function RequirementsFormModal({
                     </label>
                   );
                 })}
-                {roomOptions.length === 0 ? (
+                {activityRoomChoices.length === 0 ? (
                   <p className="text-sm text-zinc-500">{t("reqForm.noRooms")}</p>
                 ) : null}
               </div>
@@ -479,7 +635,7 @@ export function RequirementsFormModal({
                   className={fieldClass}
                 >
                   <option value="">{t("reqForm.roomPick")}</option>
-                  {roomOptions.map((room) => (
+                  {withCurrent(roomOptions, form.defaultRoom).map((room) => (
                     <option key={room} value={room}>
                       {room}
                     </option>
@@ -537,16 +693,20 @@ export function RequirementsFormModal({
               <p className="text-xs font-semibold text-emerald-800 dark:text-emerald-300">
                 {t("reqForm.preview", { n: count })}
               </p>
-              <RevealTextLines text={previewText} className="mt-1 space-y-0.5" />
+              <p className="mt-1 whitespace-pre-wrap text-xs leading-relaxed text-emerald-950/80 dark:text-emerald-100/85">
+                {previewText}
+              </p>
             </div>
           ) : null}
         </div>
+        </div>
 
-        <div className="ui-reveal-lines flex flex-col gap-2 border-t border-zinc-200/80 p-3 sm:flex-row sm:justify-end">
+        <div className="flex shrink-0 flex-col gap-2 border-t border-zinc-200/80 p-3 sm:flex-row sm:justify-end">
           <button
             type="button"
-            onClick={onClose}
-            className="ui-btn min-h-[44px] rounded-lg border border-zinc-200 bg-white px-4 py-2 text-sm font-semibold text-zinc-700 hover:bg-zinc-50"
+            onClick={requestClose}
+            disabled={closing}
+            className="ui-btn min-h-[44px] rounded-lg border border-zinc-200 bg-white px-4 py-2 text-sm font-semibold text-zinc-700 hover:bg-zinc-50 disabled:opacity-50"
           >
             {t("reqForm.cancel")}
           </button>
@@ -556,7 +716,7 @@ export function RequirementsFormModal({
             onClick={() => {
               if (hasRoomConflict) return;
               onApply(previewText, form);
-              onClose();
+              requestClose();
             }}
             className="ui-btn min-h-[44px] rounded-lg bg-brand px-4 py-2 text-sm font-semibold text-white hover:bg-zinc-800 disabled:cursor-not-allowed disabled:opacity-40"
           >
@@ -564,6 +724,7 @@ export function RequirementsFormModal({
           </button>
         </div>
       </aside>
-    </div>
+    </div>,
+    document.body
   );
 }

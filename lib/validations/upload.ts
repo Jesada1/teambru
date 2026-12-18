@@ -67,6 +67,7 @@ export const classGroupRowSchema = z.object({
   department: z.string().trim().min(1, "department is required"),
   parallelGroupIds: csvListSchema.default([]),
   unavailableSlots: csvListSchema.pipe(z.array(timeSlotTokenSchema)).default([]),
+  maxPeriodsPerDay: z.coerce.number().int().positive().optional(),
 });
 
 export const timeSlotRowSchema = z.object({

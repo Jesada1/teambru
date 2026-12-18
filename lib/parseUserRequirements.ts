@@ -78,7 +78,7 @@ function dayFromToken(token: string): DayOfWeek | null {
   return entry?.day ?? null;
 }
 
-function detectDays(text: string): DayOfWeek[] {
+export function detectDays(text: string): DayOfWeek[] {
   if (/ทุกวัน|ทั้งสัปดาห์|every\s*day|all\s*week/i.test(text)) return [...DAYS];
 
   const found = new Set<DayOfWeek>();
@@ -196,7 +196,7 @@ function mergeSlots(
  * Breaks before weekdays (unless glued like "สอนวัน…" / "ช่วงวัน…") and
  * common intent openers.
  */
-function splitClauses(text: string): string[] {
+export function splitClauses(text: string): string[] {
   const marked = text
     .replace(/\r/g, "")
     // typo tolerance
@@ -243,38 +243,38 @@ function splitClauses(text: string): string[] {
   return out;
 }
 
-function isUnavailableIntent(text: string): boolean {
+export function isUnavailableIntent(text: string): boolean {
   return /ไม่ว่าง|ไม่สะดวก|ไม่สอน|ไม่มา|ไม่อยู่|ห้ามสอน|ห้ามจัด|ห้ามใช้|งดสอน|งดใช้|ปิด|ติดเรียน|ติดประชุม|ติดภารกิจ|ติดธุระ|ติดราชการ|ไปราชการ|ประชุม|ลา(?:ป่วย|กิจ|พักร้อน)?วัน|วิชานอกแผนก|ไม่ลง|ไม่เข้า|unavailable|not\s*available|off\b|busy|blocked?/i.test(
     text
   );
 }
 
-function isActivityOnlyIntent(text: string): boolean {
+export function isActivityOnlyIntent(text: string): boolean {
   return /กิจกรรมเท่านั้น|เฉพาะกิจกรรม|activity\s*-?\s*only|เฉพาะวิชากิจกรรม/i.test(
     text
   );
 }
 
-function isGroupAssignIntent(text: string): boolean {
+export function isGroupAssignIntent(text: string): boolean {
   return (
     /ใช้กลุ่ม|กำหนดกลุ่ม|กลุ่มเรียน|assign\s*group|class\s*group/i.test(text) ||
     /นักเรียนมี|มีทั้งหมด\s*\d+\s*ห้อง|คือ\s*ห้อง/i.test(text)
   );
 }
 
-function isSubjectLockIntent(text: string): boolean {
+export function isSubjectLockIntent(text: string): boolean {
   return /เรียนช่วง|เรียนวัน|เรียนเวลา|ให้เรียน|จัดให้เรียน|จัดไว้|จัดวัน|กำหนดวัน|ตรึง|ล็อ[คก]|lock|fixed|ต้องเรียน(?:วัน|ที่)?|ต้องสอน|สอนช่วง|สอนวัน/i.test(
     text
   );
 }
 
-function isDefaultRoomIntent(text: string): boolean {
+export function isDefaultRoomIntent(text: string): boolean {
   return /วิชาอื่นๆ|ที่ไม่ได้กำหนดห้อง|ต้องเรียนที่ห้อง|เรียนที่ห้อง|ใช้ห้องเรียน/i.test(
     text
   );
 }
 
-function extractGroupNames(text: string): string[] {
+export function extractGroupNames(text: string): string[] {
   const names: string[] = [];
   const re = /สทลส\.?\s*[\d]+(?:\s*[-–]\s*[\d]+)?/gi;
   for (const m of text.matchAll(re)) {
@@ -283,7 +283,7 @@ function extractGroupNames(text: string): string[] {
   return [...new Set(names)];
 }
 
-function normalizeGroupPair(raw: string): {
+export function normalizeGroupPair(raw: string): {
   primary: string;
   parallel: string | null;
 } {
@@ -367,13 +367,18 @@ function ensureRoom(
   return room;
 }
 
+/** 5-digit room codes (11405), skipping subject codes such as 30000-2003. */
+export function roomCodesIn(text: string): string[] {
+  return [...text.matchAll(/(?<![\d-])(\d{5})(?![\d]|\s*[-–]\s*\d)/g)].map((m) => m[1]!);
+}
+
 function findRooms(input: ScheduleInput, text: string) {
   const byName = input.rooms.filter((r) => {
     if (!r.name) return false;
     return text.includes(r.name) || text.includes(r.id);
   });
   if (byName.length) return byName;
-  const codes = [...text.matchAll(/\b(\d{5})\b/g)].map((m) => m[1]!);
+  const codes = roomCodesIn(text);
   return input.rooms.filter(
     (r) => codes.includes(r.name) || codes.includes(r.id.replace(/^R_/, ""))
   );
@@ -400,17 +405,22 @@ function findTeachers(input: ScheduleInput, text: string) {
 }
 
 function findGroups(input: ScheduleInput, text: string) {
-  const names = extractGroupNames(text);
-  if (!names.length) return [];
   const out: ClassGroup[] = [];
-  for (const raw of names) {
+  for (const raw of extractGroupNames(text)) {
     const { primary } = normalizeGroupPair(raw);
     const existing = input.classGroups.find(
       (g) => g.groupName === primary || g.groupName.includes(primary)
     );
     if (existing) out.push(existing);
   }
-  return out;
+  if (out.length) return out;
+
+  // Uploaded group names in other formats (e.g. "ปวช.1/1", "IT-2A")
+  const blob = text.replace(/\s+/g, "");
+  return input.classGroups.filter((g) => {
+    const key = g.groupName.replace(/\s+/g, "");
+    return key.length >= 3 && !isPlaceholderGroup(g.groupName) && blob.includes(key);
+  });
 }
 
 function normalizeSubjectKey(name: string): string {
@@ -649,6 +659,7 @@ export function applyUserRequirements(
     })),
     timeSlots: [...base.timeSlots],
     students: base.students ? [...base.students] : undefined,
+    strictContiguousBlocks: base.strictContiguousBlocks,
   };
 
   const summary: string[] = [];
@@ -679,7 +690,7 @@ export function applyUserRequirements(
   for (const clause of clauses) {
     const append = wantsAppend(clause);
     // Ensure mentioned rooms exist (e.g. 11405)
-    for (const code of [...clause.matchAll(/\b(\d{5})\b/g)].map((m) => m[1]!)) {
+    for (const code of roomCodesIn(clause)) {
       ensureRoom(input, code, "THEORY");
     }
 

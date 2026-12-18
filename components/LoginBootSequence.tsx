@@ -73,7 +73,9 @@ export function LoginBootSequence({
     let done = false;
 
     const tick = (now: number) => {
-      const elapsed = now - started;
+      // The first rAF timestamp can precede `started`; negative time would
+      // show "-2%" and index STAGE_KEYS[-1].
+      const elapsed = Math.max(0, now - started);
       const pct = Math.min(100, (elapsed / BOOT_MS) * 100);
       setProgress(pct);
       setStageIndex(

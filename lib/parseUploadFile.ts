@@ -72,6 +72,7 @@ const ENTITY_HEADERS: Record<UploadEntityKind, string[]> = {
     "department",
     "parallelGroupIds",
     "unavailableSlots",
+    "maxPeriodsPerDay",
   ],
   timeSlot: ["day", "period", "startTime", "endTime"],
 };
@@ -1077,12 +1078,17 @@ export function buildScheduleInputFromState(
       ? (slotsResult.data as TimeSlotRow[])
       : generateDefaultTimeSlots();
 
+  const subjects = subjectsResult.data as unknown as ScheduleInput["subjects"];
+  const looksRegional =
+    subjects.length > 0 && subjects.every((s) => /^J\d+/i.test(s.id));
+
   const input: ScheduleInput = {
     teachers: teachersResult.data as unknown as Teacher[],
-    subjects: subjectsResult.data as unknown as ScheduleInput["subjects"],
+    subjects,
     rooms: roomsResult.data as unknown as ScheduleInput["rooms"],
     classGroups: groupsResult.data as unknown as ScheduleInput["classGroups"],
     timeSlots,
+    strictContiguousBlocks: looksRegional ? true : undefined,
   };
 
   return { input, blockingErrors: [] };

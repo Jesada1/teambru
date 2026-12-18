@@ -601,11 +601,30 @@ export class ContiguousSubjectBlockRule implements HardConstraintRule {
       let broken = rooms.size > 1;
 
       if (!broken) {
+        const strict = Boolean(context.input.strictContiguousBlocks);
+        const periodSample = new Map<number, { startTime: string; endTime: string }>();
+        for (const slot of context.input.timeSlots) {
+          if (!periodSample.has(slot.period)) {
+            periodSample.set(slot.period, {
+              startTime: slot.startTime,
+              endTime: slot.endTime,
+            });
+          }
+        }
         for (let i = 1; i < sorted.length; i++) {
-          // Consecutive period numbers; P4→P5 (lunch skip) is allowed
-          if (sorted[i]!.period !== sorted[i - 1]!.period + 1) {
+          const prev = sorted[i - 1]!.period;
+          const next = sorted[i]!.period;
+          if (next !== prev + 1) {
             broken = true;
             break;
+          }
+          if (strict) {
+            const a = periodSample.get(prev);
+            const b = periodSample.get(next);
+            if (a && b && a.endTime !== b.startTime) {
+              broken = true;
+              break;
+            }
           }
         }
       }
@@ -618,6 +637,47 @@ export class ContiguousSubjectBlockRule implements HardConstraintRule {
           `Subject "${subject?.code || subject?.name || sorted[0]!.subjectId}" must teach all ช hours as one consecutive same-day block (lunch skip OK)`,
           sorted.map((i) => i.id),
           { subjectId: sorted[0]!.subjectId }
+        )
+      );
+    }
+
+    return emptyHardResult(conflicts);
+  }
+}
+
+/**
+ * H13 — Class group must not exceed `maxPeriodsPerDay` on any weekday
+ * (Regional contest: 5 periods/day).
+ */
+export class ClassGroupMaxPeriodsPerDayRule implements HardConstraintRule {
+  readonly code = "H13" as const;
+  readonly name = "Class Group Max Periods Per Day";
+  readonly description = "กลุ่มเรียนห้ามเรียนเกินจำนวนคาบสูงสุดต่อวัน";
+  readonly severity = "HARD" as const;
+
+  evaluate(context: ConstraintContext): RuleEvaluationResult {
+    const conflicts: ConflictReport[] = [];
+    const byGroupDay = new Map<string, string[]>();
+
+    for (const a of context.assignments) {
+      const key = `${a.classGroupId}|${a.timeSlot.day}`;
+      const list = byGroupDay.get(key) ?? [];
+      list.push(a.id);
+      byGroupDay.set(key, list);
+    }
+
+    for (const [key, ids] of byGroupDay) {
+      const [groupId, day] = key.split("|");
+      const group = context.classGroupsById.get(groupId!);
+      if (!group || typeof group.maxPeriodsPerDay !== "number") continue;
+      if (ids.length <= group.maxPeriodsPerDay) continue;
+
+      conflicts.push(
+        makeConflict(
+          "H13",
+          `Class group "${group.groupName}" exceeds maxPeriodsPerDay (${group.maxPeriodsPerDay}) on ${day} with ${ids.length} periods`,
+          ids,
+          { classGroupId: group.id }
         )
       );
     }
@@ -639,4 +699,5 @@ export const hardRules: HardConstraintRule[] = [
   new RoomUnavailableRule(),
   new SubjectLockedSlotRule(),
   new ContiguousSubjectBlockRule(),
+  new ClassGroupMaxPeriodsPerDayRule(),
 ];

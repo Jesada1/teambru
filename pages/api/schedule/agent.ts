@@ -1,15 +1,15 @@
 import type { NextApiRequest, NextApiResponse } from "next";
 import {
   AgentConstraintSchema,
+  applyDynamicConstraintSafely,
   parseAgentPrompt,
   type AgentConstraint,
-} from "../../../lib/agentSchema";
-import { applyDynamicConstraintSafely } from "../../../lib/csp-engine";
+} from "../../../services/agentService";
 import type { ScheduleInput, ScheduleResult } from "../../../types/schedule";
 
 /**
- * POST /api/schedule/agent — Plan → Act → Check agent pipeline.
- * PLAN: NL → JSON rules · ACT: sandboxed CSP mutation · CHECK: 0 hard conflicts
+ * Presentation (API) — POST /api/schedule/agent
+ * Plan → Act → Check. Delegates mutations to agentService (logic).
  */
 export default function handler(req: NextApiRequest, res: NextApiResponse) {
   if (req.method !== "POST") {
@@ -141,7 +141,6 @@ export default function handler(req: NextApiRequest, res: NextApiResponse) {
       constraint
     );
 
-    // Enrich PLAN step with API-side notes while preserving engine pipeline
     const pipeline = {
       ...outcome.pipeline,
       steps: outcome.pipeline.steps.map((step, index) =>

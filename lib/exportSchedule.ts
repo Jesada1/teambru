@@ -133,34 +133,89 @@ const BOX_BORDER = {
   right: THIN_SIDE,
 };
 
+/** Official Thai document font for all timetable exports (Excel / PDF / print). */
+const EXPORT_FONT_NAME = "TH SarabunPSK";
+const EXPORT_FONT_STACK = `"TH SarabunPSK", "TH Sarabun New", Sarabun, sans-serif`;
+
+function exportFontFaceCss(): string {
+  const base =
+    typeof window !== "undefined" && window.location?.origin
+      ? window.location.origin
+      : "";
+  return `
+@font-face {
+  font-family: "TH SarabunPSK";
+  src: url("${base}/fonts/THSarabunPSK.woff2") format("woff2");
+  font-weight: 400;
+  font-style: normal;
+  font-display: block;
+}
+@font-face {
+  font-family: "TH SarabunPSK";
+  src: url("${base}/fonts/THSarabunPSK-Bold.woff2") format("woff2");
+  font-weight: 600;
+  font-style: normal;
+  font-display: block;
+}
+@font-face {
+  font-family: "TH SarabunPSK";
+  src: url("${base}/fonts/THSarabunPSK-Bold.woff2") format("woff2");
+  font-weight: 700;
+  font-style: normal;
+  font-display: block;
+}
+`;
+}
+
+async function ensureExportFontsLoaded(): Promise<void> {
+  if (typeof document === "undefined" || !document.fonts?.load) return;
+  try {
+    await Promise.all([
+      document.fonts.load(`400 16px "${EXPORT_FONT_NAME}"`),
+      document.fonts.load(`700 16px "${EXPORT_FONT_NAME}"`),
+    ]);
+    await Promise.race([
+      document.fonts.ready,
+      new Promise((r) => setTimeout(r, 800)),
+    ]);
+  } catch {
+    /* continue with fallback stack */
+  }
+}
+
 function boxedStyle(
   size: number,
   bold: boolean,
   horizontal: "center" | "left"
 ): Record<string, unknown> {
   return {
-    font: { name: "Tahoma", sz: size, bold, color: { rgb: "000000" } },
+    font: { name: EXPORT_FONT_NAME, sz: size, bold, color: { rgb: "000000" } },
     alignment: { horizontal, vertical: "center", wrapText: true },
     border: BOX_BORDER,
   };
 }
 
 const CELL_STYLE: Record<CellStyleKind, Record<string, unknown>> = {
-  infoTitle: boxedStyle(12, true, "center"),
-  infoLabel: boxedStyle(11, true, "left"),
-  infoValue: boxedStyle(12, true, "left"),
-  subjectTitle: boxedStyle(12, true, "center"),
-  subjectHead: boxedStyle(10, true, "center"),
-  subjectText: boxedStyle(11, false, "left"),
-  subjectCode: boxedStyle(11, true, "left"),
-  subjectNum: boxedStyle(11, true, "center"),
-  totalLabel: boxedStyle(11, true, "left"),
-  gridHead: boxedStyle(10, true, "center"),
-  gridDay: boxedStyle(12, true, "center"),
-  gridFlag: boxedStyle(9, true, "center"),
-  gridCell: boxedStyle(10, false, "center"),
+  infoTitle: boxedStyle(18, true, "center"),
+  infoLabel: boxedStyle(16, true, "left"),
+  infoValue: boxedStyle(17, true, "left"),
+  subjectTitle: boxedStyle(17, true, "center"),
+  subjectHead: boxedStyle(15, true, "center"),
+  subjectText: boxedStyle(16, true, "left"),
+  subjectCode: boxedStyle(16, true, "left"),
+  subjectNum: boxedStyle(16, true, "center"),
+  totalLabel: boxedStyle(16, true, "left"),
+  gridHead: boxedStyle(15, true, "center"),
+  gridDay: boxedStyle(17, true, "center"),
+  gridFlag: boxedStyle(14, true, "center"),
+  gridCell: boxedStyle(15, true, "center"),
   footer: {
-    font: { name: "Tahoma", sz: 9, bold: false, color: { rgb: "000000" } },
+    font: {
+      name: EXPORT_FONT_NAME,
+      sz: 14,
+      bold: true,
+      color: { rgb: "000000" },
+    },
     alignment: { horizontal: "left", vertical: "center", wrapText: false },
   },
 };
@@ -212,8 +267,9 @@ function applyBands(sheet: Record<string, unknown>, bands: StyleBand[]): void {
   sheet["!ref"] = `${colLetters(c0)}${r0 + 1}:${colLetters(c1)}${r1 + 1}`;
 }
 
-const FIT_LINE_PT = 14;
-const FIT_PAD_PT = 8;
+/** SarabunPSK needs taller lines than Latin at the same point size */
+const FIT_LINE_PT = 18;
+const FIT_PAD_PT = 10;
 /**
  * Thai glyphs (plus stacked vowels/tone marks) take more width than Latin, and Excel
  * may break Thai text between any two characters. Assume fewer chars per width unit.
@@ -499,7 +555,7 @@ export async function buildScheduleWorkbook(
   result: ScheduleResult,
   input: ScheduleInput,
   meta?: ExportMeta & {
-    viewMode?: "teacher" | "room" | "classGroup" | "student";
+    viewMode?: "teacher" | "room" | "classGroup" | "student" | "subject";
     entityId?: string;
   }
 ) {
@@ -510,7 +566,7 @@ export async function handleExportExcel(
   result: ScheduleResult,
   input: ScheduleInput,
   meta?: ExportMeta & {
-    viewMode?: "teacher" | "room" | "classGroup" | "student";
+    viewMode?: "teacher" | "room" | "classGroup" | "student" | "subject";
     entityId?: string;
     filename?: string;
   },
@@ -625,11 +681,123 @@ export async function handleExportCsv(
   URL.revokeObjectURL(url);
 }
 
+/**
+ * Contest Regional export — one row per job:
+ * job,group_id,subject,teacher,day,first,last,room
+ * (day / first / last are period numbers, not clock times)
+ */
+export function buildRegionalJobsCsv(
+  result: ScheduleResult,
+  input: ScheduleInput
+): string {
+  const subjects = new Map(input.subjects.map((s) => [s.id, s]));
+  const byJob = new Map<
+    string,
+    Array<{ day: string; period: number; roomId: string }>
+  >();
+
+  for (const a of result.assignments) {
+    const list = byJob.get(a.subjectId) ?? [];
+    list.push({
+      day: a.timeSlot.day,
+      period: a.timeSlot.period,
+      roomId: a.roomId,
+    });
+    byJob.set(a.subjectId, list);
+  }
+
+  const dayNum: Record<string, number> = {
+    MON: 1,
+    TUE: 2,
+    WED: 3,
+    THU: 4,
+    FRI: 5,
+  };
+
+  const header = "job,group_id,subject,teacher,day,first,last,room";
+  const rows: string[] = [];
+
+  // One row per job (including unplaced) so incomplete runs stay contest-shaped.
+  const jobIds = [...subjects.keys()].sort((a, b) =>
+    a.localeCompare(b, undefined, { numeric: true })
+  );
+
+  for (const jobId of jobIds) {
+    const subject = subjects.get(jobId);
+    if (!subject) continue;
+    const slots = byJob.get(jobId) ?? [];
+
+    if (slots.length === 0) {
+      rows.push(
+        [
+          jobId,
+          subject.classGroupId,
+          subject.code,
+          subject.assignedTeacherId,
+          "",
+          "",
+          "",
+          "",
+        ]
+          .map((v) => csvEscape(String(v)))
+          .join(",")
+      );
+      continue;
+    }
+
+    const days = [...new Set(slots.map((s) => s.day))];
+    const rooms = [...new Set(slots.map((s) => s.roomId))];
+    const day = days[0]!;
+    const periods = slots
+      .filter((s) => s.day === day)
+      .map((s) => s.period)
+      .sort((a, b) => a - b);
+    const first = periods[0]!;
+    const last = periods[periods.length - 1]!;
+    const room = rooms[0]!;
+
+    rows.push(
+      [
+        jobId,
+        subject.classGroupId,
+        subject.code,
+        subject.assignedTeacherId,
+        dayNum[day] ?? day,
+        first,
+        last,
+        room,
+      ]
+        .map((v) => csvEscape(String(v)))
+        .join(",")
+    );
+  }
+
+  return [header, ...rows].join("\r\n");
+}
+
+export async function handleExportRegionalCsv(
+  result: ScheduleResult,
+  input: ScheduleInput,
+  filename = `regional-jobs-seed-${result.seed}.csv`
+): Promise<void> {
+  assertBrowser();
+  const csv = buildRegionalJobsCsv(result, input);
+  const blob = new Blob(["\uFEFF" + csv], {
+    type: "text/csv;charset=utf-8",
+  });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
 export type PdfExportOptions = ExportMeta & {
   viewLabel?: string;
   entityLabel?: string;
   filename?: string;
-  viewMode?: "teacher" | "room" | "classGroup" | "student";
+  viewMode?: "teacher" | "room" | "classGroup" | "student" | "subject";
   entityId?: string;
 };
 
@@ -1038,7 +1206,7 @@ export function buildTeacherOfficialExcelAoA(
 
   for (let i = 0; i <= panelLast; i += 1) {
     const isData = i >= 2 && i < totalRow;
-    push(panel[i]!, i === 0 ? 28 : isData ? 32 : 22);
+    push(panel[i]!, i === 0 ? 34 : isData ? 38 : 28);
   }
 
   merges.push({ s: { r: 0, c: 0 }, e: { r: 0, c: 2 } });
@@ -1142,13 +1310,13 @@ export function buildTeacherOfficialExcelAoA(
     });
   }
 
-  push(blank(), 12);
+  push(blank(), 14);
 
   const header = blank();
   gridHeader.forEach((text, i) => {
     header[i] = text;
   });
-  const headerRow = push(header, 36);
+  const headerRow = push(header, 44);
   const gridLast = gridHeader.length - 1;
   bands.push({
     r0: headerRow,
@@ -1204,7 +1372,7 @@ export function buildTeacherOfficialExcelAoA(
 
     fillBlocks(morningPeriods);
     fillBlocks(afternoonPeriods);
-    push(row, 58);
+    push(row, 72);
     bands.push({ r0: rowIndex, r1: rowIndex, c0: 0, c1: 0, kind: "gridDay" });
     bands.push({ r0: rowIndex, r1: rowIndex, c0: 1, c1: 1, kind: "gridFlag" });
     bands.push({
@@ -1219,7 +1387,7 @@ export function buildTeacherOfficialExcelAoA(
   const foot = blank();
   foot[0] = "เอกสารตารางสอนอาจารย์ · สร้างจากระบบ Hybrid AI & CSP";
   foot[COL_GROUP] = `คาบที่สอน ${teacherAssignments.length} คาบ / สัปดาห์`;
-  const footRow = push(foot, 18);
+  const footRow = push(foot, 24);
   merges.push({ s: { r: footRow, c: 0 }, e: { r: footRow, c: COL_GROUP - 1 } });
   merges.push({ s: { r: footRow, c: COL_GROUP }, e: { r: footRow, c: lastCol } });
   bands.push({ r0: footRow, r1: footRow, c0: 0, c1: lastCol, kind: "footer" });
@@ -1242,7 +1410,7 @@ async function buildCollegeTeacherWorkbook(
   result: ScheduleResult,
   input: ScheduleInput,
   meta?: ExportMeta & {
-    viewMode?: "teacher" | "room" | "classGroup" | "student";
+    viewMode?: "teacher" | "room" | "classGroup" | "student" | "subject";
     entityId?: string;
   }
 ) {
@@ -1364,27 +1532,38 @@ export function buildTeacherOfficialHtml(
   const hasLunchColumn = afternoonPeriods.length > 0 && morningPeriods.length > 0;
   const periodCount = Math.max(periods.length, 1);
   const columnCount = periodCount + (hasLunchColumn ? 1 : 0);
-  /** Fixed track sizes — CSS Grid keeps every hour column identical */
-  const colDayPx = 90;
-  const colFlagPx = 58;
-  const colPeriodPx = hasLunchColumn ? 118 : 128;
-  const colLunchPx = 72;
+  /**
+   * Target printable A4 landscape (297×210mm) with ~5mm print margins.
+   * Aspect of usable area ≈ 287/200 so the fitted image fills the sheet
+   * when teachers print one page.
+   */
   const gridGapPx = 1;
   const gridCols = 2 + columnCount;
+  const colDayPx = 100;
+  const colFlagPx = 72;
+  const colLunchPx = hasLunchColumn ? 76 : 0;
+  const PRINT_ASPECT = (297 - 10) / (210 - 10); // usable W/H with 5mm margins
+  const estHeightPx = 200 /*top*/ + 48 /*head*/ + 68 * 5 /*days*/ + 20 /*foot*/ + 12;
+  const targetGridWidth = Math.round(estHeightPx * PRINT_ASPECT);
+  const fixedTrackPx =
+    colDayPx +
+    colFlagPx +
+    colLunchPx +
+    gridGapPx * (gridCols - 1);
+  const colPeriodPx = Math.max(
+    96,
+    Math.min(140, Math.floor((targetGridWidth - fixedTrackPx) / periodCount))
+  );
   const gridWidthPx =
     colDayPx +
     colFlagPx +
     colPeriodPx * periodCount +
-    (hasLunchColumn ? colLunchPx : 0) +
+    colLunchPx +
     gridGapPx * (gridCols - 1);
-  const rootWidthPx = gridWidthPx + 32;
+  const rootWidthPx = gridWidthPx + 20;
   const trackTemplate = hasLunchColumn
     ? `${colDayPx}px ${colFlagPx}px repeat(${morningPeriods.length}, ${colPeriodPx}px) ${colLunchPx}px repeat(${afternoonPeriods.length}, ${colPeriodPx}px)`
     : `${colDayPx}px ${colFlagPx}px repeat(${periodCount}, ${colPeriodPx}px)`;
-  /** Tick step includes 1px gap so internal hour lines match column edges */
-  const hourStep = colPeriodPx + gridGapPx;
-  const hourTicks = `repeating-linear-gradient(to right, transparent 0, transparent ${hourStep - 1}px, #000 ${hourStep - 1}px, #000 ${hourStep}px)`;
-
   const renderPeriodHeader = (p: number) => {
     const slot = input.timeSlots.find((s) => s.period === p);
     const range = slot ? `${slot.startTime}-${slot.endTime}` : `P${p}`;
@@ -1416,15 +1595,13 @@ export function buildTeacherOfficialHtml(
         }
         const spanClass =
           b.span >= 3 ? "span-wide" : b.span === 2 ? "span-mid" : "span-one";
-        const hoursLabel = `${b.span} ชม.`;
-        const bg =
-          b.span > 1
-            ? `background-color:#fff;background-image:${hourTicks}`
-            : "background-color:#fff";
-        return `<div class="g-cell g-filled ${spanClass}" style="grid-column: span ${b.span}; ${bg}">
-          <div class="when">${escapeHtml(b.timeRange)} · ${hoursLabel}</div>
-          <div class="code">${escapeHtml(b.subjectCode)}</div>
-          <div class="meta">${escapeHtml(b.roomName)} · ${escapeHtml(b.groupName)}</div>
+        // Match sample hierarchy: when → bold code → room · group (full names OK).
+        return `<div class="g-cell g-filled ${spanClass}" style="grid-column: span ${b.span}; background:#fff;">
+          <div class="g-filled-inner">
+            <div class="when">${escapeHtml(b.timeRange)} · ${b.span} ชม.</div>
+            <div class="code">${escapeHtml(b.subjectCode)}</div>
+            <div class="meta">${escapeHtml(b.roomName)} · ${escapeHtml(b.groupName)}</div>
+          </div>
         </div>`;
       })
       .join("");
@@ -1454,25 +1631,34 @@ export function buildTeacherOfficialHtml(
       : "";
 
     return `<div class="g-day">${DAY_TH[day]}</div>
-      <div class="g-cell g-flag">กิจกรรม<br/>หน้าเสาธง</div>
+      <div class="g-cell g-flag"><span class="flag-a">กิจกรรม</span><span class="flag-b">หน้าเสาธง</span></div>
       ${renderBlocks(morningBlocks)}${lunchCell}${renderBlocks(afternoonBlocks)}`;
   }).join("");
 
   const styles = `
+  ${exportFontFaceCss()}
   * { box-sizing: border-box; }
+  /* Do NOT set -webkit-text-fill-color here — html2canvas double-paints Thai glyphs. */
+  .tt-root {
+    color: #000;
+    -webkit-font-smoothing: antialiased;
+  }
+  .tt-root * {
+    color: #000;
+    opacity: 1;
+  }
   .tt-root {
     margin: 0;
-    padding: 14px 16px 12px;
-    font-family: "Tahoma", "Sarabun", "TH Sarabun New", "Segoe UI", sans-serif;
-    color: #000;
+    padding: 4px 6px 3px;
+    font-family: ${EXPORT_FONT_STACK};
     background: #fff;
     width: ${rootWidthPx}px;
   }
   .top {
     display: grid;
-    grid-template-columns: 300px 1fr;
-    gap: 14px;
-    margin-bottom: 14px;
+    grid-template-columns: 280px 1fr;
+    gap: 5px;
+    margin-bottom: 5px;
     align-items: stretch;
     width: ${gridWidthPx}px;
   }
@@ -1488,45 +1674,42 @@ export function buildTeacherOfficialHtml(
   }
   .info-title {
     background: #fff;
-    color: #000;
     border-bottom: 1px solid #000;
-    font-size: 13px;
+    font-size: 15px;
     font-weight: 700;
-    padding: 10px 14px;
+    padding: 3px 7px;
     letter-spacing: 0.02em;
   }
   .info-body {
-    padding: 14px 14px 16px;
+    padding: 4px 7px 5px;
     display: flex;
     flex-direction: column;
-    gap: 10px;
+    gap: 1px;
     flex: 1 1 auto;
-    justify-content: space-evenly;
+    justify-content: center;
     background: #fff;
   }
   .info .college {
-    font-size: 16px;
+    font-size: 18px;
     font-weight: 700;
-    line-height: 1.35;
-    margin-bottom: 2px;
-    color: #000;
+    line-height: 1.25;
+    margin-bottom: 1px;
   }
   .info-row {
     display: grid;
-    grid-template-columns: 78px 1fr;
-    gap: 8px;
+    grid-template-columns: 82px 1fr;
+    gap: 4px;
     align-items: baseline;
-    font-size: 13px;
-    line-height: 1.4;
+    font-size: 14px;
+    line-height: 1.25;
   }
   .info-row .label {
-    color: #000;
-    font-size: 12px;
-    font-weight: 600;
+    font-size: 13px;
+    font-weight: 700;
   }
   .info-row .value {
     font-weight: 700;
-    color: #000;
+    font-size: 14px;
   }
   .subjects-panel {
     border: 1px solid #000;
@@ -1538,26 +1721,23 @@ export function buildTeacherOfficialHtml(
   }
   .subjects-title {
     background: #fff;
-    color: #000;
     border-bottom: 1px solid #000;
-    padding: 8px 12px;
-    font-size: 13px;
+    padding: 3px 7px;
+    font-size: 14px;
     font-weight: 700;
     display: flex;
     justify-content: space-between;
     align-items: center;
   }
   .subjects-title .hint {
-    font-size: 11px;
-    font-weight: 600;
-    color: #000;
+    font-size: 12px;
+    font-weight: 700;
   }
   .subjects {
     border-collapse: collapse;
     border-spacing: 0;
-    font-size: 12px;
+    font-size: 13px;
     background: #fff;
-    color: #000;
     /* Overlap panel edge so outer line stays single */
     margin: -1px;
     width: calc(100% + 2px);
@@ -1566,60 +1746,52 @@ export function buildTeacherOfficialHtml(
     border: 1px solid #000;
     padding: 0;
     background: #fff;
-    color: #000;
-    /* html2canvas มักเพี้ยน vertical-align กับฟอนต์ไทย — ใช้ flex ใน .cell แทน */
+    /* Do not use flex in cells — html2canvas clips Thai vowels/tone marks. */
     vertical-align: middle;
   }
   .subjects .cell {
-    display: flex;
-    align-items: center;
-    min-height: 34px;
-    padding: 8px 8px;
-    line-height: 1.2;
+    display: block;
+    min-height: 28px;
+    padding: 7px 6px 8px;
+    line-height: 1.65;
     width: 100%;
     box-sizing: border-box;
   }
   .subjects .cell-left {
-    justify-content: flex-start;
     text-align: left;
   }
   .subjects .cell-center {
-    justify-content: center;
     text-align: center;
   }
   .subjects thead th {
-    background: #fff;
+    background: #f3f3f3;
     font-weight: 700;
-    font-size: 11px;
-    color: #000;
+    font-size: 12px;
   }
-  .subjects .num { width: 28px; color: #000; font-weight: 600; }
+  .subjects tbody tr:nth-child(even) td {
+    background: #f7f7f7;
+  }
+  .subjects .num { width: 30px; font-weight: 700; }
   .subjects .code-cell {
     font-weight: 700;
-    font-family: "Consolas", "Courier New", monospace;
+    font-family: ${EXPORT_FONT_STACK};
     white-space: nowrap;
-    width: 96px;
-    color: #000;
+    width: 108px;
   }
   .subjects .name-cell {
-    font-weight: 600;
-    color: #000;
+    font-weight: 700;
   }
   .subjects .group-cell {
     white-space: nowrap;
-    font-weight: 600;
-    color: #000;
-    width: 72px;
+    font-weight: 700;
+    width: 78px;
   }
   .subjects .hours-cell {
     font-weight: 700;
-    background: #fff;
-    color: #000;
   }
   .subjects tfoot td {
     font-weight: 700;
-    background: #fff;
-    color: #000;
+    background: #f3f3f3;
   }
   .sched-wrap {
     border: 1px solid #000;
@@ -1632,143 +1804,141 @@ export function buildTeacherOfficialHtml(
     grid-template-columns: ${trackTemplate};
     width: 100%;
     max-width: ${gridWidthPx}px;
-    font-size: 11px;
+    font-size: 16px;
     justify-items: stretch;
     align-items: stretch;
     background: #000;
-    color: #000;
     gap: ${gridGapPx}px;
   }
   .g-cell, .g-day, .g-corner, .g-flag-h {
     border: none;
-    min-height: 76px;
+    min-height: 68px;
     width: 100%;
     min-width: 0;
-    overflow: hidden;
     background: #fff;
-    color: #000;
   }
   .g-corner, .g-flag-h, .g-head, .g-day, .g-flag {
     background: #fff;
-    color: #000;
     font-weight: 700;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
+    display: block;
     text-align: center;
-    padding: 4px 2px;
-    min-height: 52px;
+    padding: 6px 4px;
+    min-height: 46px;
   }
   .g-day {
     background: #fff;
-    color: #000;
-    font-size: 13px;
-    min-height: 76px;
+    font-size: 16px;
+    line-height: 1.4;
+    min-height: 68px;
+    padding-top: 18px;
   }
   .g-flag {
     background: #fff;
-    font-size: 9px;
-    font-weight: 600;
-    line-height: 1.25;
-    color: #000;
-    min-height: 76px;
+    font-size: 12px;
+    font-weight: 700;
+    line-height: 1.4;
+    min-height: 68px;
+    padding-top: 12px;
   }
-  .g-corner { font-size: 12px; }
-  .g-flag-h { font-size: 10px; line-height: 1.2; }
+  .g-flag .flag-a,
+  .g-flag .flag-b {
+    display: block;
+    line-height: 1.55;
+  }
+  .g-corner { font-size: 12px; line-height: 1.5; }
+  .g-flag-h { font-size: 11px; line-height: 1.45; }
   .g-head .ptime {
-    font-size: 9.5px;
-    font-weight: 600;
-    white-space: nowrap;
-    letter-spacing: -0.03em;
-    color: #000;
-  }
-  .g-head .pnum {
-    margin-top: 2px;
     font-size: 13px;
     font-weight: 700;
-    color: #000;
+    white-space: nowrap;
+    line-height: 1.4;
+  }
+  .g-head .pnum {
+    margin-top: 0;
+    font-size: 17px;
+    font-weight: 700;
+    line-height: 1.4;
   }
   .g-empty { background: #fff; }
   /* Header only: label พักเที่ยง clearly in one column */
   .g-lunch {
     background: #fff !important;
-    color: #000 !important;
     font-weight: 700;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
+    display: block;
     text-align: center;
-    padding: 4px 2px;
-    min-height: 52px;
+    padding: 10px 3px;
+    min-height: 54px;
   }
   .g-lunch .pnum {
-    color: #000 !important;
+    margin-top: 0;
+    font-size: 15px;
+    font-weight: 700;
+    line-height: 1.4;
+  }
+  .g-lunch .ptime {
     margin-top: 0;
     font-size: 12px;
     font-weight: 700;
-    letter-spacing: 0.02em;
-  }
-  .g-lunch .ptime {
-    color: #000 !important;
-    margin-top: 2px;
-    font-size: 8.5px;
-    font-weight: 600;
     white-space: nowrap;
+    line-height: 1.4;
   }
   /* Day cells under lunch: blank white slot */
   .g-lunch-slot {
     background: #fff !important;
-    color: #fff !important;
-    min-height: 76px;
+    min-height: 68px;
   }
+  /* Sample layout: when / bold code / room·group — block only (no flex for html2canvas). */
   .g-filled {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    gap: 2px;
-    padding: 6px 4px;
+    display: block;
     text-align: center;
-    min-height: 76px;
+    min-height: 68px;
     min-width: 0;
-    overflow: hidden;
     background: #fff;
-    color: #000;
+    padding: 0;
+  }
+  .g-filled-inner {
+    display: block;
+    padding: 6px 5px 8px;
+    text-align: center;
   }
   .g-filled .when {
-    font-size: 11px;
+    font-size: 13px;
     font-weight: 700;
-    color: #000;
-    line-height: 1.15;
+    line-height: 1.4;
+    margin: 0 0 1px;
     max-width: 100%;
   }
-  .g-filled.span-wide .when { font-size: 12px; }
-  .g-filled.span-one .when { font-size: 9.5px; }
+  .g-filled.span-wide .when { font-size: 14px; }
+  .g-filled.span-one .when { font-size: 12px; }
   .g-filled .code {
     font-weight: 700;
-    font-size: 12px;
-    line-height: 1.15;
+    font-size: 22px;
+    line-height: 1.4;
     max-width: 100%;
-    color: #000;
+    white-space: nowrap;
+    margin: 0 0 2px;
   }
-  .g-filled.span-wide .code { font-size: 13px; }
+  .g-filled.span-wide .code { font-size: 24px; }
+  .g-filled.span-one .code { font-size: 18px; }
   .g-filled .meta {
-    font-size: 10px;
-    font-weight: 600;
-    color: #000;
-    line-height: 1.15;
+    font-size: 13px;
+    font-weight: 700;
+    line-height: 1.4;
     max-width: 100%;
+    margin: 0;
+    white-space: normal;
+    word-break: break-word;
   }
+  .g-filled.span-wide .meta { font-size: 14px; }
+  .g-filled.span-one .meta { font-size: 12px; }
   .footer {
-    margin-top: 10px;
+    margin-top: 5px;
     width: ${gridWidthPx}px;
-    font-size: 11px;
-    color: #000;
+    font-size: 15px;
+    font-weight: 700;
     display: flex;
     justify-content: space-between;
-    gap: 12px;
+    gap: 10px;
   }`;
 
   const body = `
@@ -1847,15 +2017,24 @@ function openPrintWindow(styles: string, body: string): void {
 <title>ตารางสอนอาจารย์</title>
 <style>${styles}
 @media print {
-  @page { size: A4 landscape; margin: 6mm; }
+  @page { size: A4 landscape; margin: 5mm; }
   body { margin: 0; }
   .tt-root { width: 100% !important; }
 }
 </style></head><body>${body}
 <script>
-  window.onload = function () {
-    setTimeout(function () { window.focus(); window.print(); }, 250);
-  };
+  (async function () {
+    try {
+      if (document.fonts && document.fonts.load) {
+        await Promise.all([
+          document.fonts.load('400 16px "TH SarabunPSK"'),
+          document.fonts.load('700 16px "TH SarabunPSK"'),
+        ]);
+        await document.fonts.ready;
+      }
+    } catch (e) {}
+    setTimeout(function () { window.focus(); window.print(); }, 200);
+  })();
 </script>
 </body></html>`);
   win.document.close();
@@ -1868,9 +2047,9 @@ async function renderHtmlToPdf(
 ): Promise<void> {
   const host = document.createElement("div");
   host.setAttribute("data-teacher-pdf-root", "1");
-  // Keep in viewport (near-invisible). Far off-screen hosts often hang html2canvas.
+  // Keep opacity at 1 — faded capture often comes from capturing translucent hosts.
   host.style.cssText =
-    "position:fixed;left:0;top:0;opacity:0.01;background:#fff;z-index:0;pointer-events:none;overflow:visible;";
+    "position:fixed;left:0;top:0;transform:translateX(-120vw);background:#fff;z-index:0;pointer-events:none;overflow:visible;";
   host.innerHTML = `<style>${styles}</style>${body}`;
   document.body.appendChild(host);
 
@@ -1880,22 +2059,13 @@ async function renderHtmlToPdf(
     throw new Error("Timetable DOM missing");
   }
   const captureWidth = Math.ceil(
-    Math.max(target.scrollWidth, target.offsetWidth, 1200)
+    Math.max(target.scrollWidth, target.offsetWidth, 1000)
   );
   host.style.width = `${captureWidth}px`;
 
-  // Wait for layout/fonts (Thai glyphs need a beat after DOM insert)
-  if (document.fonts?.ready) {
-    try {
-      await Promise.race([
-        document.fonts.ready,
-        new Promise((r) => setTimeout(r, 600)),
-      ]);
-    } catch {
-      /* ignore */
-    }
-  }
-  await new Promise((r) => setTimeout(r, 120));
+  // Wait for TH SarabunPSK (Thai glyphs need a beat after DOM insert)
+  await ensureExportFontsLoaded();
+  await new Promise((r) => setTimeout(r, 160));
 
   try {
     const html2canvasMod = await import("html2canvas");
@@ -1920,16 +2090,26 @@ async function renderHtmlToPdf(
             "[data-teacher-pdf-root]"
           ) as HTMLElement | null;
           if (root) {
-            root.style.opacity = "1";
+            root.style.transform = "none";
             root.style.left = "0";
             root.style.top = "0";
+            root.style.opacity = "1";
+            root.style.visibility = "visible";
           }
           const cloned = doc.querySelector(
             "[data-teacher-pdf-root] .tt-root"
           ) as HTMLElement | null;
           if (cloned) {
-            cloned.style.fontFamily =
-              'Tahoma, "Sarabun", "TH Sarabun New", "Segoe UI", sans-serif';
+            cloned.style.fontFamily = EXPORT_FONT_STACK;
+            cloned.style.color = "#000000";
+            cloned.style.opacity = "1";
+            // Avoid -webkit-text-fill-color — causes ghosted/doubled Thai strokes.
+            cloned.querySelectorAll<HTMLElement>("*").forEach((el) => {
+              if (el.classList.contains("g-lunch-slot")) return;
+              el.style.color = "#000000";
+              el.style.opacity = "1";
+              el.style.removeProperty("-webkit-text-fill-color");
+            });
           }
         },
       }),
@@ -1945,54 +2125,34 @@ async function renderHtmlToPdf(
       throw new Error("Canvas render produced empty image");
     }
 
+    // Exact ISO A4 landscape for classroom printers (297mm × 210mm).
     const doc = new jsPDF({
       orientation: "landscape",
       unit: "mm",
       format: "a4",
+      compress: true,
     });
-    const pageW = doc.internal.pageSize.getWidth();
-    const pageH = doc.internal.pageSize.getHeight();
-    const margin = 6;
+    const pageW = doc.internal.pageSize.getWidth(); // 297
+    const pageH = doc.internal.pageSize.getHeight(); // 210
+    // ~5mm keeps content inside typical printer non-printable edges.
+    const margin = 5;
     const usableW = pageW - margin * 2;
     const usableH = pageH - margin * 2;
 
-    // Fit width for readable Thai text; split tall content across pages
-    const pxPerMm = canvas.width / usableW;
-    const pageHeightPx = Math.max(1, Math.floor(usableH * pxPerMm));
-    let yPx = 0;
-    let pageIndex = 0;
+    // One page only: scale to fit inside printable area (contain).
+    const scale = Math.min(usableW / canvas.width, usableH / canvas.height);
+    const drawW = canvas.width * scale;
+    const drawH = canvas.height * scale;
+    const offsetX = margin + (usableW - drawW) / 2;
+    const offsetY = margin + (usableH - drawH) / 2;
 
-    while (yPx < canvas.height) {
-      if (pageIndex > 0) doc.addPage();
-      const sliceH = Math.min(pageHeightPx, canvas.height - yPx);
-      const slice = document.createElement("canvas");
-      slice.width = canvas.width;
-      slice.height = Math.ceil(sliceH);
-      const ctx = slice.getContext("2d");
-      if (!ctx) throw new Error("Canvas 2D context unavailable");
-      ctx.fillStyle = "#ffffff";
-      ctx.fillRect(0, 0, slice.width, slice.height);
-      ctx.drawImage(
-        canvas,
-        0,
-        yPx,
-        canvas.width,
-        sliceH,
-        0,
-        0,
-        canvas.width,
-        sliceH
-      );
-      // JPEG keeps Thai-readable quality with much smaller files than PNG
-      const sliceImg = slice.toDataURL("image/jpeg", 0.92);
-      const drawH = (sliceH / canvas.width) * usableW;
-      doc.addImage(sliceImg, "JPEG", margin, margin, usableW, drawH);
-      yPx += sliceH;
-      pageIndex += 1;
-      // Safety against infinite loops on degenerate canvases
-      if (pageIndex > 30) break;
+    // PNG keeps Thai strokes crisp (JPEG often washes gray/thin text).
+    const img = canvas.toDataURL("image/png");
+    doc.addImage(img, "PNG", offsetX, offsetY, drawW, drawH, undefined, "FAST");
+    // Guard: never spill to a second sheet when printing.
+    while (doc.getNumberOfPages() > 1) {
+      doc.deletePage(doc.getNumberOfPages());
     }
-
     doc.save(filename);
   } finally {
     host.remove();
@@ -2025,6 +2185,7 @@ export function buildGenericMatrixHtml(
       return a.classGroupId === entityId;
     }
     if (viewMode === "teacher") return a.teacherId === entityId;
+    if (viewMode === "subject") return a.subjectId === entityId;
     return true;
   };
 
@@ -2035,7 +2196,9 @@ export function buildGenericMatrixHtml(
         ? "classGroup"
         : viewMode === "teacher"
           ? "teacher"
-          : "full";
+          : viewMode === "subject"
+            ? "full"
+            : "full";
 
   const headerCells = periods
     .map((p) => {
@@ -2077,32 +2240,38 @@ export function buildGenericMatrixHtml(
   const assignmentCount = result.assignments.filter(match).length;
 
   const styles = `
+  ${exportFontFaceCss()}
   * { box-sizing: border-box; }
   .tt-root {
     margin: 0;
-    padding: 16px 18px;
-    font-family: Tahoma, "Sarabun", "TH Sarabun New", "Segoe UI", sans-serif;
+    padding: 10px 12px;
+    font-family: ${EXPORT_FONT_STACK};
     color: #000;
     background: #fff;
     width: 1400px;
+    -webkit-font-smoothing: antialiased;
+  }
+  .tt-root * {
+    color: #000;
+    opacity: 1;
   }
   .hdr {
     border: 1px solid #000;
-    padding: 12px 14px;
-    margin-bottom: 12px;
+    padding: 8px 10px;
+    margin-bottom: 8px;
   }
-  .hdr .college { font-size: 18px; font-weight: 700; margin-bottom: 6px; }
-  .hdr .row { font-size: 13px; margin-top: 4px; }
+  .hdr .college { font-size: 20px; font-weight: 700; margin-bottom: 4px; }
+  .hdr .row { font-size: 15px; font-weight: 700; margin-top: 2px; }
   .hdr .row b { font-weight: 700; }
   table.matrix {
     width: 100%;
     border-collapse: collapse;
     table-layout: fixed;
-    font-size: 11px;
+    font-size: 14px;
   }
   table.matrix th, table.matrix td {
     border: 1px solid #000;
-    padding: 6px 4px;
+    padding: 5px 4px;
     vertical-align: top;
     background: #fff;
   }
@@ -2111,23 +2280,24 @@ export function buildGenericMatrixHtml(
     font-weight: 700;
     background: #fff;
   }
-  table.matrix .ptime { font-size: 10px; font-weight: 600; }
-  table.matrix .pnum { font-size: 13px; font-weight: 700; margin-top: 2px; }
+  table.matrix .ptime { font-size: 12px; font-weight: 700; }
+  table.matrix .pnum { font-size: 15px; font-weight: 700; margin-top: 1px; }
   table.matrix .day {
-    width: 88px;
+    width: 92px;
     text-align: center;
     vertical-align: middle;
-    font-size: 13px;
+    font-size: 15px;
     font-weight: 700;
   }
-  table.matrix td.filled { min-height: 54px; }
+  table.matrix td.filled { min-height: 56px; }
   table.matrix td.empty { background: #fff; }
-  .lesson { margin-bottom: 4px; }
-  .lesson .code { font-weight: 700; font-size: 12px; }
-  .lesson .meta { font-size: 10px; font-weight: 600; line-height: 1.25; margin-top: 2px; }
+  .lesson { margin-bottom: 3px; }
+  .lesson .code { font-weight: 700; font-size: 14px; }
+  .lesson .meta { font-size: 12px; font-weight: 700; line-height: 1.2; margin-top: 1px; }
   .footer {
-    margin-top: 10px;
-    font-size: 11px;
+    margin-top: 6px;
+    font-size: 12px;
+    font-weight: 700;
     display: flex;
     justify-content: space-between;
   }`;

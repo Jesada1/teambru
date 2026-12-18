@@ -35,24 +35,41 @@ import {
   describeFeasibilityIssue,
   type IssueLine,
 } from "./DataIssueNotice";
+import { RequirementsFormModal } from "./RequirementsFormModal";
 import { RevealLines } from "./RevealLines";
 import { SolveLoadingOverlay } from "./SolveLoadingOverlay";
 import { useLanguage } from "../context/LanguageContext";
 import { useToast } from "../context/ToastContext";
-import { checkFeasibility } from "../engine/feasibility";
-import { recomputeScheduleMetrics } from "../engine/solver";
+import { checkFeasibility, explainLeftovers } from "../services/feasibilityService";
+import {
+  buildHardChecklist,
+  recomputeScheduleMetrics,
+} from "../services/scheduleMetricsService";
+import { solveScheduleAsync } from "../services/solveAsyncService";
 import { teacherLoadRows } from "../lib/teacherLoad";
 import {
   runAlgorithmComparison,
   type AgentPipelineLog,
   type AlgorithmComparison,
-} from "../lib/csp-engine";
+} from "../services/algorithmService";
 import { useDemoAuth } from "../context/DemoAuthContext";
 import {
   formatTeachingGroupsLabel,
   handleExportCsv,
+  handleExportRegionalCsv,
   type ExportMeta,
-} from "../lib/exportSchedule";
+} from "../services/exportService";
+import {
+  applyUserRequirements,
+  buildParsedUploadState,
+  countFormConstraints,
+  emptyRequirementsForm,
+  formOptionsFromUploadState,
+  isRegionalScheduleInput,
+  requirementsTextToForm,
+  scheduleInputToEntityRows,
+  type RequirementsFormState,
+} from "../services/uploadService";
 import { lunchRangeLabel, morningAfternoonPeriods } from "../lib/timeProfiles";
 import type {
   ClassGroup,
@@ -71,11 +88,19 @@ import type { TranslationKey, TranslateVars } from "../lib/i18n";
 
 const HISTORY_LIMIT = 40;
 
-export type ScheduleViewMode = "teacher" | "room" | "classGroup" | "student";
+export type ScheduleViewMode =
+  | "teacher"
+  | "room"
+  | "classGroup"
+  | "student"
+  | "subject";
 
 export type ScheduleDashboardProps = {
   result: ScheduleResult;
   input: ScheduleInput;
+  /** Advanced-edit settings carried from the upload step */
+  initialRequirementsText?: string;
+  initialRequirementsForm?: RequirementsFormState;
   onExportPdf?: (meta: ExportMeta & {
     viewLabel?: string;
     entityLabel?: string;
@@ -93,6 +118,8 @@ export type ScheduleDashboardProps = {
   savingToDatabase?: boolean;
   onReset?: () => void;
   onResultChange?: (result: ScheduleResult) => void;
+  /** Update the schedule input after advanced-edit re-solve */
+  onInputChange?: (input: ScheduleInput) => void;
 };
 
 const DAYS: DayOfWeek[] = ["MON", "TUE", "WED", "THU", "FRI"];
@@ -296,15 +323,34 @@ function InfoTip({ text }: { text: string }) {
   );
 }
 
+function resolveInitialRequirementsForm(
+  input: ScheduleInput,
+  initialForm: RequirementsFormState | undefined,
+  initialText: string | undefined
+): RequirementsFormState {
+  if (initialForm && countFormConstraints(initialForm) > 0) {
+    return initialForm;
+  }
+  const text = (initialText ?? "").trim();
+  if (!text) return initialForm ?? emptyRequirementsForm();
+  const options = formOptionsFromUploadState(
+    buildParsedUploadState(scheduleInputToEntityRows(input))
+  );
+  return requirementsTextToForm(text, options).form;
+}
+
 export function ScheduleDashboard({
   result,
   input,
+  initialRequirementsText = "",
+  initialRequirementsForm,
   onExportPdf,
   onExportExcel,
   onSaveToDatabase,
   savingToDatabase = false,
   onReset,
   onResultChange,
+  onInputChange,
 }: ScheduleDashboardProps) {
   const { t } = useLanguage();
   const { pushToast } = useToast();
@@ -344,6 +390,32 @@ export function ScheduleDashboard({
   const agentAbortRef = useRef<AbortController | null>(null);
   const [benchmark, setBenchmark] = useState<AlgorithmComparison | null>(null);
   const [benchmarkBusy, setBenchmarkBusy] = useState(false);
+  const [requirementsOpen, setRequirementsOpen] = useState(false);
+  const [requirementsForm, setRequirementsForm] =
+    useState<RequirementsFormState>(() =>
+      resolveInitialRequirementsForm(
+        input,
+        initialRequirementsForm,
+        initialRequirementsText
+      )
+    );
+  const [requirementsText, setRequirementsText] = useState(
+    initialRequirementsText
+  );
+  const [pendingReschedule, setPendingReschedule] = useState(false);
+  const [rescheduleBusy, setRescheduleBusy] = useState(false);
+  const [rescheduleProgress, setRescheduleProgress] = useState(0);
+  const baseInputRef = useRef(input);
+  const skipInputSyncRef = useRef(false);
+  const rescheduleAbortRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    if (skipInputSyncRef.current) {
+      skipInputSyncRef.current = false;
+      return;
+    }
+    baseInputRef.current = input;
+  }, [input]);
 
   useEffect(() => {
     if (typeof window === "undefined") return;
@@ -425,6 +497,24 @@ export function ScheduleDashboard({
         .filter((room) => match(room.name) || match(room.id))
         .map((room) => ({ id: room.id, label: room.name }));
     }
+    if (view === "subject") {
+      return input.subjects
+        .filter(
+          (s) =>
+            match(s.code) ||
+            match(s.name) ||
+            match(s.id) ||
+            match(s.classGroupId)
+        )
+        .map((s) => {
+          const group = groupsById.get(s.classGroupId);
+          const groupLabel = group?.groupName ?? s.classGroupId;
+          return {
+            id: s.id,
+            label: `${s.code} · ${s.name} · ${groupLabel}`,
+          };
+        });
+    }
     // Student view = by class group / ห้องเรียน (not individual students)
     if (view === "student" || view === "classGroup") {
       return input.classGroups
@@ -434,7 +524,7 @@ export function ScheduleDashboard({
         .map((g) => ({ id: g.id, label: g.groupName }));
     }
     return [];
-  }, [view, input, query]);
+  }, [view, input, query, groupsById]);
 
   const activeEntityId =
     selectedEntityId && entityOptions.some((e) => e.id === selectedEntityId)
@@ -468,6 +558,7 @@ export function ScheduleDashboard({
     return workingResult.assignments.filter((a) => {
       if (view === "teacher") return a.teacherId === activeEntityId;
       if (view === "room") return a.roomId === activeEntityId;
+      if (view === "subject") return a.subjectId === activeEntityId;
       if (a.classGroupId === activeEntityId) return true;
       const subject = input.subjects.find((s) => s.id === a.subjectId);
       if (subject?.coGroupIds?.includes(activeEntityId)) return true;
@@ -551,8 +642,8 @@ export function ScheduleDashboard({
     };
   }, [input.timeSlots, periods]);
 
-  // Teacher / room / class-group views only. The "student" view is kept just for
-  // the student role (forcedView), which has no other tabs.
+  // Teacher / room / class-group / subject views. The "student" view is kept
+  // just for the student role (forcedView), which has no other tabs.
   const tabs = (
     permissions.forcedView === "student"
       ? [{ id: "student", labelKey: "dash.tab.student" }]
@@ -560,6 +651,7 @@ export function ScheduleDashboard({
           { id: "room", labelKey: "dash.tab.room" },
           { id: "classGroup", labelKey: "dash.tab.classGroup" },
           { id: "teacher", labelKey: "dash.tab.teacher" },
+          { id: "subject", labelKey: "dash.tab.subject" },
         ]
   ) as Array<{ id: ScheduleViewMode; labelKey: TranslationKey }>;
 
@@ -586,34 +678,28 @@ export function ScheduleDashboard({
 
   const scheduleIssues = useMemo(() => {
     const report = checkFeasibility(input);
-    const placedBySubject = new Map<string, number>();
-    for (const assignment of workingResult.assignments) {
-      placedBySubject.set(
-        assignment.subjectId,
-        (placedBySubject.get(assignment.subjectId) ?? 0) + 1
-      );
-    }
     const lines: IssueLine[] = [];
     report.issues
       .filter((issue) => issue.severity === "ERROR")
       .forEach((issue, index) => {
         lines.push(describeFeasibilityIssue(issue, index, t));
       });
-    for (const subject of input.subjects) {
-      const placed = placedBySubject.get(subject.id) ?? 0;
-      if (placed >= subject.periodsPerWeek) continue;
+    for (const leftover of explainLeftovers(input, workingResult.assignments, report)) {
+      const causeParams: TranslateVars = { ...leftover.params };
+      if (causeParams.type === "LAB") causeParams.type = t("issue.roomLab");
+      else if (causeParams.type === "THEORY") causeParams.type = t("issue.roomTheory");
       lines.push({
-        id: `subject-${subject.id}`,
+        id: `subject-${leftover.subjectId}`,
         text: t("issue.subjectShort", {
-          code: subject.code,
-          name: subject.name,
-          placed,
-          required: subject.periodsPerWeek,
+          code: leftover.code,
+          name: leftover.name,
+          placed: leftover.placed,
+          required: leftover.required,
           room: t(
-            subject.requiredRoomType === "LAB" ? "issue.roomLab" : "issue.roomTheory"
+            leftover.roomType === "LAB" ? "issue.roomLab" : "issue.roomTheory"
           ),
         }),
-        hint: t("issue.subjectHint"),
+        hint: t(`issue.cause.${leftover.cause}` as TranslationKey, causeParams),
       });
     }
     for (const row of teacherLoadRows(input, workingResult)) {
@@ -646,17 +732,21 @@ export function ScheduleDashboard({
       (workingResult.totalRequiredSlots ?? report.totalDemandPeriods) -
         workingResult.assignments.length
     );
-    // Explain the real bottleneck: the room ceiling, or the search not reaching it.
+    // Separate proven infeasible (data) from search timeout (not proven).
     const placedTotal = workingResult.assignments.length;
     const roomLimit = report.maxPlaceablePeriods;
+    const provenInfeasible = !report.ok;
+    const timedOut = Boolean(workingResult.timedOut);
     let intro: { key: TranslationKey; vars?: TranslateVars };
-    if (!report.ok && placedTotal >= roomLimit) {
-      intro = { key: "issue.introRoomLimit", vars: { limit: roomLimit, placed: placedTotal } };
-    } else if (!report.ok) {
+    if (provenInfeasible && placedTotal >= roomLimit) {
       intro = {
-        key: "issue.introSearchGap",
-        vars: { limit: roomLimit, missing: Math.max(0, roomLimit - placedTotal) },
+        key: "issue.introRoomLimit",
+        vars: { limit: roomLimit, placed: placedTotal },
       };
+    } else if (provenInfeasible) {
+      intro = { key: "issue.introInfeasible" };
+    } else if (timedOut) {
+      intro = { key: "issue.introTimedOut" };
     } else {
       intro = { key: "issue.introSearch" };
     }
@@ -664,11 +754,18 @@ export function ScheduleDashboard({
       lines,
       missing,
       required: workingResult.totalRequiredSlots ?? report.totalDemandPeriods,
-      capacityBlocked: !report.ok,
+      capacityBlocked: provenInfeasible,
+      timedOut,
+      provenInfeasible,
       intro,
       teachers: teacherLoadRows(input, workingResult),
     };
   }, [input, t, workingResult]);
+  const hardChecks = useMemo(
+    () => buildHardChecklist(input, workingResult.assignments),
+    [input, workingResult.assignments]
+  );
+  const hardChecksPassed = hardChecks.filter((item) => item.passed).length;
   const visibleIssueLines = scheduleIssues.lines.slice(0, 8);
   const hiddenIssueCount = Math.max(0, scheduleIssues.lines.length - visibleIssueLines.length);
   const activeEntityLabel =
@@ -925,6 +1022,83 @@ export function ScheduleDashboard({
       .catch(() => pushToast(t("toast.exportFail"), "error"));
   };
 
+  const showRegionalExport = isRegionalScheduleInput(input);
+  const handleExportRegionalCsvClick = () => {
+    if (!permissions.canExport) return;
+    if (workingResult.assignments.length === 0) {
+      pushToast(t("dash.exportCsvEmpty"), "error");
+      return;
+    }
+    void handleExportRegionalCsv(workingResult, input)
+      .then(() => pushToast(t("dash.exportRegionalCsvOk"), "success"))
+      .catch(() => pushToast(t("toast.exportFail"), "error"));
+  };
+
+  const uploadStateForForm = useMemo(
+    () => buildParsedUploadState(scheduleInputToEntityRows(input)),
+    [input]
+  );
+
+  const canAdvancedEdit = Boolean(permissions.canUpload && onInputChange);
+
+  const handleReschedule = useCallback(async () => {
+    if (!canAdvancedEdit || rescheduleBusy) return;
+    const controller = new AbortController();
+    rescheduleAbortRef.current?.abort();
+    rescheduleAbortRef.current = controller;
+    setRescheduleBusy(true);
+    setRescheduleProgress(4);
+    try {
+      const { input: withReqs, summary } = applyUserRequirements(
+        baseInputRef.current,
+        requirementsText
+      );
+      if (summary.length) {
+        pushToast(
+          t("upload.msg.requirementsApplied", { n: summary.length }),
+          "info"
+        );
+      }
+      const next = await solveScheduleAsync(withReqs, {
+        seed: workingResult.seed,
+        signal: controller.signal,
+        onProgress: (info) => setRescheduleProgress(info.percent),
+      });
+      if (controller.signal.aborted) return;
+      skipInputSyncRef.current = true;
+      skipResultSyncRef.current = true;
+      setWorkingResult(next);
+      setPast([]);
+      setFuture([]);
+      setBestEffortAccepted(false);
+      setPendingReschedule(false);
+      onInputChange?.(withReqs);
+      onResultChange?.(next);
+      pushToast(t("dash.rescheduleOk"), "success");
+    } catch (err) {
+      if ((err as DOMException)?.name === "AbortError") return;
+      pushToast(
+        err instanceof Error ? err.message : t("upload.msg.solverFail"),
+        "error"
+      );
+    } finally {
+      if (rescheduleAbortRef.current === controller) {
+        rescheduleAbortRef.current = null;
+      }
+      setRescheduleBusy(false);
+      setRescheduleProgress(0);
+    }
+  }, [
+    canAdvancedEdit,
+    rescheduleBusy,
+    requirementsText,
+    workingResult.seed,
+    onInputChange,
+    onResultChange,
+    pushToast,
+    t,
+  ]);
+
   const detailSubject = detail
     ? subjectsById.get(detail.assignment.subjectId)
     : undefined;
@@ -952,7 +1126,9 @@ export function ScheduleDashboard({
             ? t("dash.tab.classGroup")
             : view === "student"
               ? t("dash.tab.student")
-              : t("dash.tab.room"),
+              : view === "subject"
+                ? t("dash.tab.subject")
+                : t("dash.tab.room"),
     });
   };
 
@@ -965,7 +1141,9 @@ export function ScheduleDashboard({
           ? t("dash.tab.classGroup")
           : view === "student"
             ? t("dash.tab.student")
-            : t("dash.tab.room");
+            : view === "subject"
+              ? t("dash.tab.subject")
+              : t("dash.tab.room");
     if (onExportPdf) {
       void onExportPdf({
         ...exportMeta,
@@ -1016,7 +1194,9 @@ export function ScheduleDashboard({
         ? t("dash.tab.room")
         : view === "student"
           ? t("dash.tab.student")
-          : t("dash.tab.classGroup");
+          : view === "subject"
+            ? t("dash.tab.subject")
+            : t("dash.tab.classGroup");
 
   return (
     <div className="mx-auto flex w-full min-w-0 max-w-[1400px] flex-col gap-3 p-3 pb-36 sm:p-5 md:pb-5 [&_.dash-order-1]:order-1 [&_.dash-order-2]:order-2 [&_.dash-order-3]:order-3 [&_.dash-order-4]:order-4 [&_.dash-order-5]:order-5 [&_.dash-order-end]:order-10">
@@ -1035,6 +1215,18 @@ export function ScheduleDashboard({
               completionRate: workingResult.completionRate,
               hardConflictCount: workingResult.hardConflictCount,
             },
+          }}
+        />
+      ) : null}
+      {rescheduleBusy ? (
+        <SolveLoadingOverlay
+          progress={rescheduleProgress}
+          message={t("dash.rescheduleBusy")}
+          onCancel={() => {
+            rescheduleAbortRef.current?.abort();
+            rescheduleAbortRef.current = null;
+            setRescheduleBusy(false);
+            setRescheduleProgress(0);
           }}
         />
       ) : null}
@@ -1102,10 +1294,20 @@ export function ScheduleDashboard({
                 ? t("issue.more", { count: hiddenIssueCount })
                 : undefined
             }
-            fixLabel={t("issue.fix")}
+            fixLabel={
+              canAdvancedEdit ? t("dash.advancedEdit") : t("issue.fix")
+            }
             aiLabel={t("issue.aiKeep")}
-            fixDisabled={!onReset}
-            onFix={() => onReset?.()}
+            fixDisabled={
+              canAdvancedEdit ? rescheduleBusy : !onReset
+            }
+            onFix={() => {
+              if (canAdvancedEdit) {
+                setRequirementsOpen(true);
+                return;
+              }
+              onReset?.();
+            }}
             onAccept={() => setBestEffortAccepted(true)}
           />
         </div>
@@ -1167,6 +1369,41 @@ export function ScheduleDashboard({
               })}
             </span>
           )}
+          {scheduleIssues.provenInfeasible ? (
+            <span className="inline-flex items-center rounded-md border border-rose-500/30 bg-rose-500/10 px-2.5 py-1 text-xs font-semibold text-rose-800 dark:text-rose-200">
+              {t("dash.infeasibleBadge")}
+            </span>
+          ) : scheduleIssues.timedOut ? (
+            <span className="inline-flex items-center rounded-md border border-sky-500/30 bg-sky-500/10 px-2.5 py-1 text-xs font-semibold text-sky-900 dark:text-sky-200">
+              {t("dash.timedOutBadge")}
+            </span>
+          ) : null}
+          {canAdvancedEdit ? (
+            <button
+              type="button"
+              onClick={() => setRequirementsOpen(true)}
+              disabled={rescheduleBusy}
+              className="no-print inline-flex items-center rounded-md border border-zinc-200 bg-white px-3 py-1.5 text-sm font-medium text-zinc-700 transition-all duration-150 hover:bg-zinc-50 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-40 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:bg-zinc-800"
+            >
+              <SlidersHorizontal className="mr-2 h-4 w-4 shrink-0" />
+              {t("dash.advancedEdit")}
+            </button>
+          ) : null}
+          {canAdvancedEdit ? (
+            <button
+              type="button"
+              onClick={() => void handleReschedule()}
+              disabled={rescheduleBusy}
+              className={
+                pendingReschedule
+                  ? "no-print inline-flex items-center rounded-md bg-brand px-3 py-1.5 text-sm font-semibold text-white transition-all duration-150 hover:bg-brand-dark active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-40"
+                  : "no-print inline-flex items-center rounded-md border border-brand/30 bg-brand/10 px-3 py-1.5 text-sm font-semibold text-brand transition-all duration-150 hover:bg-brand/15 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-40 dark:text-blue-300"
+              }
+            >
+              <Sparkles className="mr-2 h-4 w-4 shrink-0" />
+              {rescheduleBusy ? t("dash.rescheduleBusy") : t("dash.reschedule")}
+            </button>
+          ) : null}
           <button
             type="button"
             onClick={onReset}
@@ -1206,6 +1443,37 @@ export function ScheduleDashboard({
             </p>
           </div>
         </div>
+
+        <section className="no-print mt-3" aria-label={t("check.title")}>
+          <p className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
+            {t("check.title")}
+            <span
+              className={
+                hardChecksPassed === hardChecks.length
+                  ? "ml-2 font-semibold normal-case tracking-normal text-emerald-700 dark:text-emerald-300"
+                  : "ml-2 font-semibold normal-case tracking-normal text-rose-700 dark:text-rose-300"
+              }
+            >
+              {t("check.passed", { ok: hardChecksPassed, total: hardChecks.length })}
+            </span>
+          </p>
+          <ul className="mt-1.5 flex flex-wrap gap-1.5">
+            {hardChecks.map((item) => (
+              <li
+                key={item.code}
+                className={
+                  item.passed
+                    ? "rounded-full border border-emerald-500/25 bg-emerald-500/10 px-2.5 py-1 text-[11px] font-semibold text-emerald-800 dark:text-emerald-200"
+                    : "rounded-full border border-rose-500/30 bg-rose-500/10 px-2.5 py-1 text-[11px] font-semibold text-rose-800 dark:text-rose-200"
+                }
+              >
+                {item.passed ? "✓ " : "✕ "}
+                {t(`check.${item.code}` as TranslationKey)}
+                {item.count > 0 ? ` · ${item.count}` : ""}
+              </li>
+            ))}
+          </ul>
+        </section>
 
         <div className="no-print hidden gap-2 md:grid md:grid-cols-2">
           <label className="block">
@@ -1739,6 +2007,17 @@ export function ScheduleDashboard({
               <FileSpreadsheet className="mr-2 h-4 w-4 shrink-0" />
               {t("dash.exportCsv")}
             </button>
+            {showRegionalExport ? (
+              <button
+                type="button"
+                onClick={handleExportRegionalCsvClick}
+                disabled={!permissions.canExport}
+                className="hidden min-h-[44px] items-center rounded-md border border-emerald-500/40 bg-emerald-500/10 px-3 py-1.5 text-sm font-medium text-emerald-900 transition-transform duration-150 hover:bg-emerald-500/15 active:scale-95 disabled:cursor-not-allowed disabled:opacity-40 md:inline-flex dark:text-emerald-100"
+              >
+                <FileSpreadsheet className="mr-2 h-4 w-4 shrink-0" />
+                {t("dash.exportRegionalCsv")}
+              </button>
+            ) : null}
             <button
               type="button"
               onClick={handleExportExcel}
@@ -1803,7 +2082,9 @@ export function ScheduleDashboard({
                   ? t("dash.searchTeacher")
                   : view === "room"
                     ? t("dash.searchRoom")
-                    : t("dash.searchGroup")
+                    : view === "subject"
+                      ? t("dash.searchSubject")
+                      : t("dash.searchGroup")
                 }
               className="w-full rounded-md border border-zinc-200/80 bg-white py-2 pl-9 pr-3 text-sm text-zinc-900 outline-none placeholder:text-zinc-400 focus:border-emerald-600/50 focus:ring-2 focus:ring-emerald-600/15 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-100"
             />
@@ -2349,6 +2630,21 @@ export function ScheduleDashboard({
         document.body
       )
         : null}
+
+      {canAdvancedEdit ? (
+        <RequirementsFormModal
+          open={requirementsOpen}
+          state={uploadStateForForm}
+          initialForm={requirementsForm}
+          onClose={() => setRequirementsOpen(false)}
+          onApply={(text, form) => {
+            setRequirementsText(text);
+            setRequirementsForm(form);
+            setPendingReschedule(true);
+            pushToast(t("dash.advancedApplied"), "info");
+          }}
+        />
+      ) : null}
     </div>
   );
 }

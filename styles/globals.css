@@ -2,37 +2,116 @@
 @tailwind components;
 @tailwind utilities;
 
+/* TH SarabunPSK — timetable export / browser print only */
+@font-face {
+  font-family: "TH SarabunPSK";
+  src: url("/fonts/THSarabunPSK.woff2") format("woff2");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "TH SarabunPSK";
+  src: url("/fonts/THSarabunPSK-Bold.woff2") format("woff2");
+  font-weight: 600;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "TH SarabunPSK";
+  src: url("/fonts/THSarabunPSK-Bold.woff2") format("woff2");
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+/* LINE Seed Sans TH — site-wide UI type (OFL 1.1) */
+@font-face {
+  font-family: "LINE Seed Sans TH";
+  src: url("/fonts/LINESeedSansTH-Thin.woff2") format("woff2");
+  font-weight: 100;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "LINE Seed Sans TH";
+  src: url("/fonts/LINESeedSansTH-Regular.woff2") format("woff2");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+/* Map Tailwind medium → Regular (family has no 500) */
+@font-face {
+  font-family: "LINE Seed Sans TH";
+  src: url("/fonts/LINESeedSansTH-Regular.woff2") format("woff2");
+  font-weight: 500;
+  font-style: normal;
+  font-display: swap;
+}
+/* Map Tailwind semibold → Bold (family has no 600) */
+@font-face {
+  font-family: "LINE Seed Sans TH";
+  src: url("/fonts/LINESeedSansTH-Bold.woff2") format("woff2");
+  font-weight: 600;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "LINE Seed Sans TH";
+  src: url("/fonts/LINESeedSansTH-Bold.woff2") format("woff2");
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "LINE Seed Sans TH";
+  src: url("/fonts/LINESeedSansTH-ExtraBold.woff2") format("woff2");
+  font-weight: 800;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "LINE Seed Sans TH";
+  src: url("/fonts/LINESeedSansTH-Black.woff2") format("woff2");
+  font-weight: 900;
+  font-style: normal;
+  font-display: swap;
+}
+
 :root {
   color-scheme: light;
-  /* Clean light dashboard (Tasker-like) + blue accent */
-  --ui-bg: #f5f5f5;
-  --ui-bg-muted: #eeeeee;
+  /* TailAdmin-inspired soft dashboard shell + blue accent */
+  --ui-bg: #f9fafb;
+  --ui-bg-muted: #f3f4f6;
   --ui-surface: #ffffff;
-  --ui-ink: #171717;
-  --ui-muted: #737373;
-  --ui-line: #e5e5e5;
+  --ui-ink: #101828;
+  --ui-muted: #667085;
+  --ui-line: #e4e7ec;
   --ui-brand: #2563eb;
-  --ui-brand-soft: #eff6ff;
+  --ui-brand-soft: #eff4ff;
   --ui-accent: #1d4ed8;
   --ui-sidebar: #ffffff;
-  /* High-refresh friendly ease (used by UI enter / page / drawers) */
   --ui-ease: cubic-bezier(0.22, 1, 0.36, 1);
-  --ui-radius: 0.5rem;
+  --ui-radius: 0.75rem;
+  --ui-shadow-xs: 0 1px 2px rgb(16 24 40 / 0.05);
+  --ui-shadow-sm: 0 1px 3px rgb(16 24 40 / 0.08), 0 1px 2px rgb(16 24 40 / 0.04);
+  --ui-sidebar-w: 250px;
 }
 
 html.dark {
   color-scheme: dark;
-  /* Charcoal dashboard dark + blue accent */
-  --ui-bg: #0a0a0a;
-  --ui-bg-muted: #111111;
-  --ui-surface: #161616;
+  --ui-bg: #0c111d;
+  --ui-bg-muted: #161b26;
+  --ui-surface: #161b26;
   --ui-ink: #f5f5f5;
-  --ui-muted: #a1a1aa;
-  --ui-line: #2a2a2a;
+  --ui-muted: #98a2b3;
+  --ui-line: #2a3140;
   --ui-brand: #3b82f6;
   --ui-brand-soft: rgb(59 130 246 / 0.14);
   --ui-accent: #60a5fa;
-  --ui-sidebar: #0f0f0f;
+  --ui-sidebar: #0c111d;
+  --ui-shadow-xs: 0 1px 2px rgb(0 0 0 / 0.35);
+  --ui-shadow-sm: 0 1px 3px rgb(0 0 0 / 0.4), 0 1px 2px rgb(0 0 0 / 0.25);
 }
 
 html {
@@ -61,7 +140,7 @@ body {
   margin: 0;
   min-height: 100%;
   color: var(--ui-ink);
-  font-family: Anuphan, "Source Sans 3", "Noto Sans Thai", ui-sans-serif, system-ui, sans-serif;
+  font-family: "LINE Seed Sans TH", ui-sans-serif, system-ui, sans-serif;
   background-color: var(--ui-bg);
   background-image: none;
   overflow-x: clip;
@@ -110,7 +189,7 @@ h1,
 h2,
 h3,
 .font-display {
-  font-family: Lexend, Anuphan, ui-sans-serif, system-ui, sans-serif;
+  font-family: "LINE Seed Sans TH", ui-sans-serif, system-ui, sans-serif;
   letter-spacing: -0.015em;
 }
 
@@ -328,7 +407,10 @@ h3,
   }
 
   .ui-surface {
-    @apply rounded-xl border border-neutral-200 bg-white dark:border-neutral-800 dark:bg-neutral-900;
+    border-radius: var(--ui-radius);
+    border: 1px solid var(--ui-line);
+    background: var(--ui-surface);
+    box-shadow: var(--ui-shadow-xs);
   }
   .ui-surface-hover {
     @apply transition-colors duration-150 hover:border-slate-400 dark:hover:border-neutral-700;
@@ -337,10 +419,11 @@ h3,
     @apply cursor-pointer transition-colors duration-150 ease-out;
   }
   .ui-btn-primary {
-    @apply rounded-lg cursor-pointer bg-brand px-3.5 py-2 text-sm font-semibold text-white transition-colors duration-150 hover:bg-brand-dark focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand dark:bg-blue-500 dark:hover:bg-blue-400 dark:text-white;
+    @apply cursor-pointer rounded-lg bg-brand px-3.5 py-2 text-sm font-semibold text-white transition-colors duration-150 hover:bg-brand-dark focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand dark:bg-blue-500 dark:text-white dark:hover:bg-blue-400;
+    box-shadow: 0 1px 2px rgb(37 99 235 / 0.25);
   }
   .ui-btn-secondary {
-    @apply rounded cursor-pointer border border-slate-300 bg-white px-3.5 py-2 text-sm font-medium text-slate-700 transition-colors duration-150 hover:border-slate-400 hover:bg-slate-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-200 dark:hover:bg-neutral-800;
+    @apply cursor-pointer rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm font-medium text-slate-700 transition-colors duration-150 hover:border-slate-400 hover:bg-slate-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-200 dark:hover:bg-neutral-800;
   }
 
   html.dark .ui-surface {
@@ -555,6 +638,15 @@ html.dark .break-slot {
 
   .print-root,
   .app-frame,
+  .ui-page,
+  .print-schedule,
+  .print-document-header,
+  .print-grid {
+    font-family: "TH SarabunPSK", "TH Sarabun New", Sarabun, sans-serif !important;
+  }
+
+  .print-root,
+  .app-frame,
   .ui-page {
     height: auto !important;
     min-height: 0 !important;
@@ -588,7 +680,7 @@ html.dark .break-slot {
   .print-document-header .print-doc-kicker {
     display: block;
     margin: 0 0 2px;
-    font-size: 9pt;
+    font-size: 11pt;
     font-weight: 600;
     letter-spacing: 0.08em;
     text-transform: uppercase;
@@ -597,7 +689,7 @@ html.dark .break-slot {
 
   .print-document-header .print-institution-name {
     display: block;
-    font-size: 16pt;
+    font-size: 18pt;
     font-weight: 700;
     letter-spacing: -0.01em;
     color: #000 !important;
@@ -606,7 +698,7 @@ html.dark .break-slot {
   .print-document-header .print-semester-label {
     display: block;
     margin-top: 2px;
-    font-size: 11pt;
+    font-size: 13pt;
     font-weight: 600;
     color: #000 !important;
   }
@@ -614,7 +706,7 @@ html.dark .break-slot {
   .print-document-header .print-doc-subtitle {
     display: block;
     margin-top: 4px;
-    font-size: 12pt;
+    font-size: 14pt;
     font-weight: 700;
     color: #000 !important;
   }
@@ -625,7 +717,7 @@ html.dark .break-slot {
     justify-content: center;
     gap: 4px 14px;
     margin-top: 6px;
-    font-size: 8.5pt;
+    font-size: 11pt;
     font-weight: 500;
     color: #000 !important;
   }
@@ -649,7 +741,7 @@ html.dark .break-slot {
   .print-schedule .timetable-grid {
     width: 100% !important;
     border-collapse: collapse !important;
-    font-size: 8pt !important;
+    font-size: 11pt !important;
     color: #000 !important;
     gap: 0 !important;
     background: #fff !important;
@@ -661,7 +753,7 @@ html.dark .break-slot {
     border: 1px solid #000 !important;
     background: #fff !important;
     color: #000 !important;
-    padding: 3px 4px !important;
+    padding: 5px 5px !important;
     vertical-align: top;
   }
 
@@ -1307,6 +1399,54 @@ html.dark .about-bento-card__number {
   }
 }
 
+/* —— Advanced-settings list — native scrollport (display refresh) —— */
+.req-form-scroll {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scroll-behavior: auto;
+  scrollbar-gutter: stable;
+  -webkit-overflow-scrolling: touch;
+}
+/* Same slide as the guide: up from the bottom, back down on close. */
+.req-form-backdrop {
+  background: rgb(9 9 11 / 0.5);
+  animation: guide-backdrop-in 0.26s linear both;
+}
+.req-form-backdrop.is-closing {
+  animation: guide-backdrop-out 0.26s linear both;
+  pointer-events: none;
+}
+.req-form-panel {
+  transform: translate3d(0, 0, 0);
+  animation: guide-sheet-in 0.38s cubic-bezier(0.2, 0.9, 0.2, 1) both;
+  will-change: transform;
+  contain: layout paint style;
+  backface-visibility: hidden;
+}
+.req-form-panel.is-closing {
+  animation: guide-sheet-out 0.3s cubic-bezier(0.4, 0, 0.2, 1) both;
+  pointer-events: none;
+}
+@media (min-width: 768px) {
+  .req-form-panel {
+    animation-duration: 0.4s;
+  }
+  .req-form-panel.is-closing {
+    animation-duration: 0.32s;
+  }
+}
+/* After the slide settles, drop the transform so the list keeps native scroll. */
+.req-form-panel.req-form-panel--idle {
+  animation: none;
+  transform: none;
+  will-change: auto;
+}
+.req-form-scroll,
+.req-form-scroll * {
+  animation: none !important;
+  transition: none !important;
+}
+
 /* —— Solve JSON log — compositor-friendly nested scroll (144Hz) —— */
 .solve-json-scroll {
   overflow: auto;
@@ -1329,16 +1469,13 @@ html.dark .about-bento-card__number {
   border-radius: 1rem;
   border: 1px solid var(--ui-line);
   background: var(--ui-surface);
-  box-shadow: 0 10px 28px -22px rgb(15 23 42 / 0.18);
-  padding: 1.15rem 1.15rem 1.25rem;
+  box-shadow: var(--ui-shadow-sm);
+  padding: 1.25rem 1.2rem 1.35rem;
 }
 @media (min-width: 640px) {
   .home-upload-card {
-    padding: 1.4rem 1.55rem 1.5rem;
+    padding: 1.5rem 1.6rem 1.6rem;
   }
-}
-html.dark .home-upload-card {
-  box-shadow: 0 14px 36px -24px rgb(0 0 0 / 0.55);
 }
 
 .home-upload-badge {
@@ -1346,14 +1483,14 @@ html.dark .home-upload-card {
   align-items: center;
   gap: 0.35rem;
   border-radius: 999px;
-  border: 1px solid var(--ui-line);
-  background: var(--ui-bg-muted);
-  padding: 0.2rem 0.65rem;
+  border: 1px solid color-mix(in srgb, var(--ui-brand) 18%, var(--ui-line));
+  background: var(--ui-brand-soft);
+  padding: 0.22rem 0.7rem;
   font-size: 0.6875rem;
   font-weight: 600;
   letter-spacing: 0.06em;
   text-transform: uppercase;
-  color: var(--ui-muted);
+  color: var(--ui-brand);
 }
 
 .home-upload-title {
@@ -1500,11 +1637,8 @@ html.dark .home-upload-chip--json {
   border-radius: 1rem;
   border: 1px solid var(--ui-line);
   background: var(--ui-surface);
-  box-shadow: 0 10px 28px -22px rgb(15 23 42 / 0.16);
-  padding: 1.1rem 1.15rem 1.2rem;
-}
-html.dark .home-upload-samples {
-  box-shadow: 0 14px 36px -24px rgb(0 0 0 / 0.55);
+  box-shadow: var(--ui-shadow-sm);
+  padding: 1.2rem 1.2rem 1.3rem;
 }
 .home-upload-samples__grid {
   display: grid;

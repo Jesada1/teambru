@@ -89,9 +89,9 @@ export function buildRequirementsText(form: RequirementsFormState): string {
   for (const row of form.groupOff) {
     const group = row.target.trim();
     if (!group || !row.day) continue;
-    lines.push(
-      `นักเรียนห้อง ${group} ติดเรียนวิชานอกแผนก ${dayPhrase(row.day)} ${timePhrase(row)}`
-    );
+    // Keep the weekday glued to "ไม่ว่าง" — splitClauses breaks before a
+    // free-standing "วัน…" and would hand this window to the previous clause.
+    lines.push(`กลุ่ม ${group} ไม่ว่าง${dayPhrase(row.day)} ${timePhrase(row)}`);
   }
 
   for (const room of form.activityOnlyRooms) {

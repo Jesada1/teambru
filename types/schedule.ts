@@ -30,6 +30,7 @@ export type ConstraintCode =
   | "H10"
   | "H11"
   | "H12"
+  | "H13"
   | "S1"
   | "S2"
   | "S3"
@@ -111,6 +112,11 @@ export interface ClassGroup {
   parallelGroupIds: string[];
   /** Slots when this class group cannot attend (H9) */
   unavailableSlots?: TimeSlotId[];
+  /**
+   * Max teaching periods per weekday (contest Regional: 5).
+   * When omitted, only H3 overlap applies (no daily cap).
+   */
+  maxPeriodsPerDay?: number;
 }
 
 /** Individual student enrolled in a class group */
@@ -159,6 +165,11 @@ export interface ScheduleInput {
   timeSlots: TimeSlot[];
   /** Optional individual student roster (synthesized for demos when absent) */
   students?: Student[];
+  /**
+   * When true, SAME_DAY_BLOCK subjects must stay wall-clock contiguous
+   * (no lunch skip). Used by Regional contest packs.
+   */
+  strictContiguousBlocks?: boolean;
 }
 
 /** Engine output after a solve attempt */

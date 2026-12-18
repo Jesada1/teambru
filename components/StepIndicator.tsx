@@ -31,9 +31,9 @@ export function StepIndicator({ current }: { current: WorkflowStep }) {
   return (
     <nav
       aria-label={t("steps.aria")}
-      className="no-print step-indicator shrink-0 border-b border-zinc-200 bg-zinc-50/80 dark:border-zinc-800 dark:bg-zinc-950/50"
+      className="no-print step-indicator shrink-0 border-b border-[var(--ui-line)] bg-[var(--ui-surface)]"
     >
-      <ol className="flex items-center gap-1 overflow-x-auto overflow-y-hidden overscroll-x-contain scrollbar-thin px-3 py-2 sm:gap-1.5 sm:px-5">
+      <ol className="flex items-center gap-1 overflow-x-auto overflow-y-hidden overscroll-x-contain scrollbar-thin px-3 py-2.5 sm:gap-2 sm:px-5">
         {STEPS.map((item, index) => {
           const active = current === item.step;
           const done = current > item.step;
@@ -41,36 +41,36 @@ export function StepIndicator({ current }: { current: WorkflowStep }) {
           return (
             <li
               key={item.step}
-              className="flex shrink-0 items-center gap-1 sm:gap-1.5"
+              className="flex shrink-0 items-center gap-1 sm:gap-2"
             >
               {index > 0 ? (
                 <ChevronRight
-                  className="h-3.5 w-3.5 shrink-0 text-zinc-300 dark:text-zinc-500"
+                  className="h-3.5 w-3.5 shrink-0 text-zinc-300 dark:text-zinc-600"
                   aria-hidden
                 />
               ) : null}
               <div
                 className={
                   active
-                    ? "inline-flex items-center gap-1.5 rounded-md bg-white px-2 py-1 ring-1 ring-brand/25 dark:bg-zinc-900 dark:ring-blue-400/40"
+                    ? "inline-flex items-center gap-2 rounded-full bg-brand-soft px-2.5 py-1 ring-1 ring-brand/20 dark:bg-[var(--ui-brand-soft)] dark:ring-blue-400/30"
                     : done
-                      ? "inline-flex items-center gap-1.5 rounded-md px-2 py-1"
-                      : "inline-flex items-center gap-1.5 rounded-md px-2 py-1 opacity-70"
+                      ? "inline-flex items-center gap-2 rounded-full bg-zinc-100 px-2.5 py-1 dark:bg-white/5"
+                      : "inline-flex items-center gap-2 rounded-full px-2.5 py-1 opacity-65"
                 }
               >
                 <span
                   className={
                     active
-                      ? "flex h-4 w-4 items-center justify-center rounded-full bg-brand text-white dark:bg-blue-500"
+                      ? "flex h-5 w-5 items-center justify-center rounded-full bg-brand text-white shadow-sm dark:bg-blue-500"
                       : done
-                        ? "flex h-4 w-4 items-center justify-center rounded-full bg-zinc-800 text-white dark:bg-zinc-200 dark:text-zinc-900"
-                        : "flex h-4 w-4 items-center justify-center rounded-full bg-zinc-200 text-zinc-600 dark:bg-zinc-600 dark:text-zinc-100"
+                        ? "flex h-5 w-5 items-center justify-center rounded-full bg-emerald-500 text-white"
+                        : "flex h-5 w-5 items-center justify-center rounded-full bg-zinc-200 text-zinc-500 dark:bg-zinc-700 dark:text-zinc-200"
                   }
                 >
                   {done ? (
-                    <Check className="h-2.5 w-2.5 shrink-0" strokeWidth={2.5} />
+                    <Check className="h-3 w-3 shrink-0" strokeWidth={2.5} />
                   ) : (
-                    <Icon className="h-2.5 w-2.5 shrink-0" />
+                    <Icon className="h-3 w-3 shrink-0" />
                   )}
                 </span>
                 <span

@@ -1,11 +1,12 @@
 import type { NextApiRequest, NextApiResponse } from "next";
-import { DbNotConfiguredError } from "../../../lib/db";
-import { saveScheduleRun } from "../../../lib/persistSchedule";
+import { DbNotConfiguredError } from "../../../repositories/prisma";
+import { saveScheduleRun } from "../../../services/scheduleService";
 import type { ScheduleInput, ScheduleResult } from "../../../types/schedule";
 
 /**
- * POST /api/schedule/runs — save a generated timetable to PostgreSQL.
+ * Presentation (API) — POST /api/schedule/runs
  * Body: { input: ScheduleInput, result: ScheduleResult }
+ * Delegates to scheduleService (logic) → scheduleRepository (data).
  */
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   if (req.method !== "POST") {

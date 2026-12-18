@@ -104,11 +104,12 @@ export function createMotionRuntime(root: ParentNode = document): MotionRuntime 
     gsap.ticker.lagSmoothing(0);
 
     lenis = new Lenis({
-      // Slightly snappy wheel with soft settle (not a long "catch-up" lag).
-      duration: 1.05,
-      easing: (t) => Math.min(1, 1.001 - Math.pow(2, -11 * t)),
+      // Short, frame-rate independent glide. A timed ease restarts on every
+      // wheel notch (lag + stutter). ~60ms to settle keeps 144Hz frames
+      // without the wheel feeling late.
+      lerp: 0.85,
       smoothWheel: true,
-      wheelMultiplier: 0.85,
+      wheelMultiplier: 1,
       touchMultiplier: 1,
       autoRaf: false,
       allowNestedScroll: true,

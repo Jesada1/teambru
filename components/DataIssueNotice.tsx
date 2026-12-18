@@ -1,7 +1,7 @@
 "use client";
 
 import { AlertTriangle } from "lucide-react";
-import type { FeasibilityIssue } from "../engine/feasibility";
+import type { FeasibilityIssue } from "../services/feasibilityService";
 import type { TranslationKey, TranslateVars } from "../lib/i18n";
 
 export type IssueLine = { id: string; text: string; hint?: string };
@@ -19,6 +19,8 @@ type DataIssueNoticeProps = {
   onFix: () => void;
   fixDisabled?: boolean;
   onAccept: () => void;
+  /** When false, "go back and edit" is the primary action. */
+  acceptPrimary?: boolean;
   /** Modal blocks the page until the user chooses. Banner sits in the result. */
   variant: "modal" | "banner";
 };
@@ -37,6 +39,10 @@ const FEASIBILITY_CODES = new Set([
   "TEACHER_MIN_TOTAL",
   "TOTAL_UNPLACEABLE",
   "GROUP_OVERLOAD",
+  "GROUP_NO_SLACK",
+  "TEACHER_NO_SLACK",
+  "ROOM_NO_SLACK",
+  "CAPACITY_UNKNOWN",
 ]);
 
 /**
@@ -76,6 +82,7 @@ function NoticeBody({
   onFix,
   fixDisabled,
   onAccept,
+  acceptPrimary = true,
 }: Omit<DataIssueNoticeProps, "variant">) {
   return (
     <>
@@ -122,14 +129,22 @@ function NoticeBody({
           type="button"
           onClick={onFix}
           disabled={fixDisabled}
-          className="ui-btn inline-flex min-h-[40px] flex-1 items-center justify-center rounded-md border border-zinc-300 bg-white px-3 py-2 text-sm font-semibold text-zinc-800 hover:bg-zinc-50 disabled:cursor-not-allowed disabled:opacity-40 dark:border-zinc-600 dark:bg-zinc-900 dark:text-zinc-100 dark:hover:bg-zinc-800"
+          className={
+            acceptPrimary
+              ? "ui-btn inline-flex min-h-[40px] flex-1 items-center justify-center rounded-md border border-zinc-300 bg-white px-3 py-2 text-sm font-semibold text-zinc-800 hover:bg-zinc-50 disabled:cursor-not-allowed disabled:opacity-40 dark:border-zinc-600 dark:bg-zinc-900 dark:text-zinc-100 dark:hover:bg-zinc-800"
+              : "ui-btn-primary inline-flex min-h-[40px] flex-1 items-center justify-center disabled:cursor-not-allowed disabled:opacity-40"
+          }
         >
           {fixLabel}
         </button>
         <button
           type="button"
           onClick={onAccept}
-          className="ui-btn-primary inline-flex min-h-[40px] flex-1 items-center justify-center"
+          className={
+            acceptPrimary
+              ? "ui-btn-primary inline-flex min-h-[40px] flex-1 items-center justify-center"
+              : "ui-btn inline-flex min-h-[40px] flex-1 items-center justify-center rounded-md border border-zinc-300 bg-white px-3 py-2 text-sm font-semibold text-zinc-800 hover:bg-zinc-50 dark:border-zinc-600 dark:bg-zinc-900 dark:text-zinc-100 dark:hover:bg-zinc-800"
+          }
         >
           {aiLabel}
         </button>

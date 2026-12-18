@@ -24,47 +24,59 @@ import { RevealTextLines } from "./RevealLines";
 import { SolveLoadingOverlay } from "./SolveLoadingOverlay";
 import { useLanguage } from "../context/LanguageContext";
 import { useToast } from "../context/ToastContext";
+import { DataIssueNotice, describeFeasibilityIssue } from "./DataIssueNotice";
+import { checkFeasibility, type FeasibilityReport } from "../services/feasibilityService";
 import {
-  emptyRequirementsForm,
-  type RequirementsFormState,
-} from "../lib/buildRequirementsText";
-import { solveScheduleAsync } from "../lib/solveAsync";
-import { buildSolveRequestJson } from "../lib/solveTrace";
-import {
-  generateMediumDataset,
   generateContestBriefScenario,
+  generateMediumDataset,
   generateProvinceBriefV2Scenario,
   generateThanyalakScenario,
   DATASET_ROW_TARGETS,
   type DatasetSize,
-} from "../lib/mockData";
+} from "../services/scenarioService";
+import { solveScheduleAsync } from "../services/solveAsyncService";
 import {
+  REQUIREMENTS_CATEGORIES,
+  applyUserRequirements,
+  autoFixRows,
   buildParsedUploadState,
+  buildRequirementsText,
   buildScheduleInputFromState,
+  buildSolveRequestJson,
+  countByCategory,
   downloadExcelTemplate,
   downloadJsonTemplate,
   downloadMockDataset,
+  emptyRequirementsForm,
+  formOptionsFromUploadState,
+  isBlockingIssue,
+  looksLikeRegionalPack,
+  parseRegionalPackFiles,
   parseUploadFile,
+  requirementsTextToForm,
+  scheduleInputToEntityRows,
+  type InvalidRow,
   type ParsedUploadState,
   type PreviewRow,
-} from "../lib/parseUploadFile";
-import { applyUserRequirements } from "../lib/parseUserRequirements";
-import { checkFeasibility, type FeasibilityReport } from "../engine/feasibility";
-import { DataIssueNotice, describeFeasibilityIssue } from "./DataIssueNotice";
-import {
-  autoFixRows,
-  type InvalidRow,
-} from "../lib/validations/autoFix";
-import type { ScheduleInput, ScheduleResult } from "../types/schedule";
-import {
-  isBlockingIssue,
+  type RequirementsCategory,
+  type RequirementsFormState,
   type RowValidationIssue,
-} from "../lib/validations/upload";
+} from "../services/uploadService";
+import type { ScheduleInput, ScheduleResult } from "../types/schedule";
 import type { TranslationKey } from "../lib/i18n";
+
+export type ScheduleGeneratedMeta = {
+  requirementsText: string;
+  requirementsForm: RequirementsFormState;
+};
 
 export type FileUploadProps = {
   seed?: number;
-  onScheduleGenerated?: (result: ScheduleResult, input: ScheduleInput) => void;
+  onScheduleGenerated?: (
+    result: ScheduleResult,
+    input: ScheduleInput,
+    meta?: ScheduleGeneratedMeta
+  ) => void;
   onBusyChange?: (busy: boolean) => void;
   onProgressChange?: (percent: number) => void;
   onPreviewStateChange?: (hasData: boolean, hasErrors: boolean) => void;
@@ -245,13 +257,18 @@ export function FileUpload({
   const [requirementsText, setRequirementsText] = useState("");
   const requirementsTextRef = useRef("");
   requirementsTextRef.current = requirementsText;
+  const requirementsFormRef = useRef(emptyRequirementsForm());
   const [solvePayload, setSolvePayload] = useState<Record<
     string,
     unknown
   > | null>(null);
   const [requirementsForm, setRequirementsForm] =
     useState<RequirementsFormState>(emptyRequirementsForm());
+  requirementsFormRef.current = requirementsForm;
   const [requirementsOpen, setRequirementsOpen] = useState(false);
+  const [requirementsCategory, setRequirementsCategory] = useState<
+    RequirementsCategory | undefined
+  >(undefined);
   const [pendingSolve, setPendingSolve] = useState<{
     input: ScheduleInput;
     report: FeasibilityReport;
@@ -348,10 +365,49 @@ export function FileUpload({
 
   const handleFiles = useCallback(
     async (files: FileList | File[] | null) => {
-      const file = files?.[0];
-      if (!file) return;
+      if (!files || files.length === 0) return;
+      const list = Array.from(files);
       try {
         setParseError(null);
+
+        // Regional contest pack: multiple CSVs (teachers/rooms/…/blocked)
+        const csvOnly = list.filter((f) =>
+          f.name.toLowerCase().endsWith(".csv")
+        );
+        if (
+          list.length >= 2 &&
+          csvOnly.length >= 2 &&
+          looksLikeRegionalPack(csvOnly)
+        ) {
+          pushToast(t("upload.msg.regionalReading"), "info");
+          const pack = await parseRegionalPackFiles(csvOnly);
+          if (pack.errors.length) {
+            setParseError(pack.errors.join(" · "));
+            setFileName(pack.fileLabel);
+            return;
+          }
+          const rows = scheduleInputToEntityRows(pack.input);
+          ingestRows(rows, pack.fileLabel);
+          pushToast(
+            t("upload.msg.regionalOk", {
+              jobs: pack.input.subjects.length,
+              files: Object.keys(pack.matched).length,
+            }),
+            "success"
+          );
+          for (const w of pack.warnings.slice(0, 3)) {
+            pushToast(w, "info");
+          }
+          return;
+        }
+
+        if (list.length > 1 && csvOnly.length === list.length) {
+          setParseError(t("upload.msg.regionalIncomplete"));
+          setFileName(list.map((f) => f.name).join(", "));
+          return;
+        }
+
+        const file = list[0]!;
         const isPdf =
           file.name.toLowerCase().endsWith(".pdf") ||
           file.type === "application/pdf";
@@ -421,7 +477,7 @@ export function FileUpload({
         setParseError(
           err instanceof Error ? err.message : t("upload.msg.parseFail")
         );
-        setFileName(file.name);
+        setFileName(list.map((f) => f.name).join(", "));
       }
     },
     [ingestRows, resetUpload, t, pushToast]
@@ -534,7 +590,10 @@ export function FileUpload({
                 })}${partialNote}`
           );
           pushToast(t(successToastKey), "success");
-          onScheduleGenerated?.(result, input);
+          onScheduleGenerated?.(result, input, {
+            requirementsText: requirementsTextRef.current,
+            requirementsForm: requirementsFormRef.current,
+          });
         } catch (err) {
           if ((err as DOMException)?.name === "AbortError") return;
           const msg =
@@ -672,6 +731,46 @@ export function FileUpload({
     return applyUserRequirements(input, requirementsText).summary;
   }, [requirementsText, state]);
 
+  const readiness = useMemo(() => {
+    if (state.totalRowCount === 0 || state.errorRowCount > 0) return null;
+    const { input } = buildScheduleInputFromState(state);
+    if (!input) return null;
+    const applied = requirementsText.trim()
+      ? applyUserRequirements(input, requirementsText).input
+      : input;
+    return checkFeasibility(applied);
+  }, [state, requirementsText]);
+
+  // Free-typed prompt → advanced-settings form draft. When the prompt was
+  // produced by the form itself, keep the user's form rows as-is.
+  const formOptions = useMemo(() => formOptionsFromUploadState(state), [state]);
+  const promptMatchesForm = useMemo(
+    () =>
+      requirementsText.trim() ===
+      buildRequirementsText(requirementsForm).trim(),
+    [requirementsText, requirementsForm]
+  );
+  const promptDraft = useMemo(() => {
+    if (promptMatchesForm || !requirementsText.trim()) return null;
+    if (state.totalRowCount === 0) return null;
+    return requirementsTextToForm(requirementsText, formOptions);
+  }, [promptMatchesForm, requirementsText, formOptions, state.totalRowCount]);
+  const modalForm = promptDraft?.form ?? requirementsForm;
+  const promptCategoryCounts = useMemo(
+    () => countByCategory(modalForm),
+    [modalForm]
+  );
+  const promptCategories = requirementsText.trim()
+    ? REQUIREMENTS_CATEGORIES.filter((c) => promptCategoryCounts[c] > 0)
+    : [];
+  const openRequirementsForm = useCallback(
+    (category?: RequirementsCategory) => {
+      setRequirementsCategory(category);
+      setRequirementsOpen(true);
+    },
+    []
+  );
+
   const isEmptyHome = state.totalRowCount === 0;
 
   return (
@@ -701,6 +800,7 @@ export function FileUpload({
             }
             fixLabel={t("issue.fix")}
             aiLabel={t("issue.aiRun")}
+            acceptPrimary={false}
             onFix={() => {
               setPendingSolve(null);
               document
@@ -828,6 +928,7 @@ export function FileUpload({
           <input
             ref={inputRef}
             type="file"
+            multiple
             accept=".csv,.json,.xlsx,.xls,.pdf,text/csv,application/json,application/pdf,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel"
             className="hidden"
             onChange={(e) => void handleFiles(e.target.files)}
@@ -966,6 +1067,95 @@ export function FileUpload({
             </div>
           ) : null}
 
+          {promptCategories.length > 0 ? (
+            <div className="mt-2.5">
+              <p className="text-xs font-semibold text-zinc-700 dark:text-zinc-200">
+                {t("upload.requirements.categorized")}
+                <span className="ml-1.5 font-normal text-zinc-500 dark:text-zinc-400">
+                  · {t("upload.requirements.categorizedHint")}
+                </span>
+              </p>
+              <div className="mt-1.5 flex flex-wrap gap-1.5">
+                {promptCategories.map((c) => (
+                  <button
+                    key={c}
+                    type="button"
+                    disabled={solving}
+                    onClick={() => openRequirementsForm(c)}
+                    className={
+                      c === "notes"
+                        ? "inline-flex min-h-[36px] items-center gap-1.5 rounded-full border border-amber-500/30 bg-amber-50 px-3 py-1 text-xs font-semibold text-amber-900 hover:bg-amber-100 disabled:opacity-50 dark:border-amber-400/30 dark:bg-amber-500/10 dark:text-amber-100"
+                        : "inline-flex min-h-[36px] items-center gap-1.5 rounded-full border border-brand/25 bg-white px-3 py-1 text-xs font-semibold text-zinc-800 hover:bg-brand-soft disabled:opacity-50 dark:border-blue-500/30 dark:bg-zinc-900 dark:text-zinc-100 dark:hover:bg-blue-950/40"
+                    }
+                  >
+                    {t(`reqForm.cat.${c}` as TranslationKey)}
+                    <span className="rounded-full bg-zinc-900/5 px-1.5 text-[11px] tabular-nums dark:bg-white/10">
+                      {promptCategoryCounts[c]}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          ) : null}
+
+          {readiness ? (
+            <div
+              className={
+                readiness.ok
+                  ? readiness.issues.some((i) => i.severity === "WARN")
+                    ? "mt-3 rounded-lg border border-amber-500/30 bg-amber-50 px-3 py-2.5 dark:border-amber-400/30 dark:bg-amber-950/30"
+                    : "mt-3 rounded-lg border border-emerald-500/25 bg-emerald-500/10 px-3 py-2.5"
+                  : "mt-3 rounded-lg border border-rose-500/30 bg-rose-50 px-3 py-2.5 dark:border-rose-400/30 dark:bg-rose-950/30"
+              }
+              role="status"
+            >
+              <p
+                className={
+                  readiness.ok
+                    ? readiness.issues.some((i) => i.severity === "WARN")
+                      ? "text-sm font-semibold text-amber-950 dark:text-amber-100"
+                      : "text-sm font-semibold text-emerald-900 dark:text-emerald-100"
+                    : "text-sm font-semibold text-rose-900 dark:text-rose-100"
+                }
+              >
+                {readiness.ok
+                  ? readiness.issues.some((i) => i.severity === "WARN")
+                    ? t("ready.warn", {
+                        n: readiness.issues.filter((i) => i.severity === "WARN").length,
+                      })
+                    : t("ready.ok")
+                  : t("ready.error")}
+              </p>
+              <p className="mt-0.5 text-xs text-zinc-600 dark:text-zinc-300">
+                {t("ready.summary", {
+                  demand: readiness.totalDemandPeriods,
+                  max: readiness.maxPlaceablePeriods,
+                })}
+                {!readiness.ok
+                  ? ` · ${t("ready.short", { n: readiness.unplaceablePeriods })}`
+                  : ""}
+              </p>
+              {!readiness.ok || readiness.issues.some((i) => i.severity === "WARN") ? (
+                <ul className="mt-1.5 space-y-1">
+                  {readiness.issues
+                    .filter((issue) => !readiness.ok ? issue.severity === "ERROR" : issue.severity === "WARN")
+                    .slice(0, 4)
+                    .map((issue, index) => {
+                      const line = describeFeasibilityIssue(issue, index, t);
+                      return (
+                        <li key={line.id} className="text-xs leading-relaxed text-zinc-800 dark:text-zinc-100">
+                          {line.text}
+                          {line.hint ? (
+                            <span className="mt-0.5 block text-zinc-500 dark:text-zinc-400">{line.hint}</span>
+                          ) : null}
+                        </li>
+                      );
+                    })}
+                </ul>
+              ) : null}
+            </div>
+          ) : null}
+
           <div className="mt-3 flex flex-col gap-2 border-t border-brand/10 pt-3 dark:border-blue-500/15 sm:flex-row sm:flex-wrap sm:items-center">
             <button
               type="button"
@@ -979,7 +1169,7 @@ export function FileUpload({
             <button
               type="button"
               disabled={solving}
-              onClick={() => setRequirementsOpen(true)}
+              onClick={() => openRequirementsForm()}
               className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-md border border-zinc-200 bg-white/90 px-4 py-2 text-sm font-semibold text-zinc-700 hover:bg-zinc-50 disabled:opacity-50 dark:border-zinc-600 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:bg-zinc-800"
             >
               <ClipboardList className="h-4 w-4 shrink-0" aria-hidden />
@@ -1060,7 +1250,16 @@ export function FileUpload({
       <RequirementsFormModal
         open={requirementsOpen}
         state={state}
-        initialForm={requirementsForm}
+        initialForm={modalForm}
+        initialCategory={requirementsCategory}
+        importInfo={
+          promptDraft
+            ? {
+                mapped: promptDraft.mappedClauses,
+                unmapped: promptDraft.unmappedClauses.length,
+              }
+            : null
+        }
         onClose={() => setRequirementsOpen(false)}
         onApply={(text, form) => {
           setRequirementsText(text);
@@ -1070,7 +1269,7 @@ export function FileUpload({
 
       {state.totalRowCount > 0 ? (
         <section data-reveal-section="" className="ui-surface overflow-hidden">
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-200/80 px-3 py-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-200/80 px-3 py-2.5 dark:border-zinc-800">
             <div>
               <h3 className="text-sm font-bold tracking-tight text-zinc-900 dark:text-zinc-50">
                 {t("upload.previewTitle")}
@@ -1078,8 +1277,8 @@ export function FileUpload({
               <p
                 className={
                   state.errorRowCount > 0
-                    ? "mt-0.5 text-sm text-rose-700"
-                    : "mt-0.5 text-sm text-emerald-700"
+                    ? "mt-0.5 text-sm text-rose-700 dark:text-rose-300"
+                    : "mt-0.5 text-sm text-emerald-700 dark:text-emerald-300"
                 }
               >
                 {state.errorRowCount > 0
@@ -1103,7 +1302,7 @@ export function FileUpload({
                 })}
               </p>
               {state.errorRowCount > 0 ? (
-                <p className="mt-0.5 text-xs font-medium text-rose-700">
+                <p className="mt-0.5 text-xs font-medium text-rose-700 dark:text-rose-300">
                   {t("upload.blockedHint")}
                 </p>
               ) : null}
@@ -1118,8 +1317,8 @@ export function FileUpload({
                     key={code}
                     className={
                       code === "capacity"
-                        ? "inline-flex items-center rounded-full border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-xs font-semibold text-amber-800"
-                        : "inline-flex items-center rounded-full border border-rose-500/30 bg-rose-500/10 px-2 py-0.5 text-xs font-semibold text-rose-700"
+                        ? "inline-flex items-center rounded-full border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-xs font-semibold text-amber-800 dark:text-amber-200"
+                        : "inline-flex items-center rounded-full border border-rose-500/30 bg-rose-500/10 px-2 py-0.5 text-xs font-semibold text-rose-700 dark:text-rose-200"
                     }
                   >
                     {t(ISSUE_KEY[code])} × {count}
@@ -1132,7 +1331,7 @@ export function FileUpload({
           <div className="w-full max-w-full overflow-x-hidden">
             <table className="w-full table-fixed border-collapse text-left text-sm">
               <thead>
-                <tr className="bg-zinc-50 text-[11px] font-semibold uppercase tracking-wider text-zinc-400 dark:bg-zinc-900">
+                <tr className="border-b border-zinc-200 bg-zinc-50 text-[11px] font-semibold uppercase tracking-wider text-zinc-500 dark:border-zinc-800 dark:bg-zinc-950 dark:text-white">
                   <th className="w-10 px-1.5 py-2 sm:w-12 sm:px-2">#</th>
                   {visibleColumns.map((col) => (
                     <th
@@ -1316,10 +1515,14 @@ function PreviewTableRow({
     <>
     <tr
       className={
-        hasError ? "bg-rose-50/40" : hasIssues ? "bg-amber-50/50" : "bg-white"
+        hasError
+          ? "border-b border-rose-100 bg-rose-50/40 dark:border-rose-900/50 dark:bg-rose-950/40"
+          : hasIssues
+            ? "border-b border-amber-100 bg-amber-50/50 dark:border-amber-900/50 dark:bg-amber-950/30"
+            : "border-b border-zinc-100 bg-white dark:border-zinc-800 dark:bg-zinc-950"
       }
     >
-      <td className="px-1.5 py-2 align-top tabular-nums text-zinc-500 sm:px-2">
+      <td className="px-1.5 py-2 align-top tabular-nums text-zinc-500 dark:text-zinc-300 sm:px-2">
         {displayIndex}
       </td>
       {columns.map((col) => {
@@ -1339,8 +1542,8 @@ function PreviewTableRow({
                 title={title}
                 className={
                   cellWarn
-                    ? "inline-flex w-full min-w-0 max-w-full items-center gap-1 rounded-md border border-amber-500/30 bg-amber-500/10 px-1 py-0.5 text-amber-900"
-                    : "inline-flex w-full min-w-0 max-w-full items-center gap-1 rounded-md border border-rose-500/20 bg-rose-500/10 px-1 py-0.5 text-rose-800"
+                    ? "inline-flex w-full min-w-0 max-w-full items-center gap-1 rounded-md border border-amber-500/30 bg-amber-500/10 px-1 py-0.5 text-amber-900 dark:text-amber-100"
+                    : "inline-flex w-full min-w-0 max-w-full items-center gap-1 rounded-md border border-rose-500/20 bg-rose-500/10 px-1 py-0.5 text-rose-800 dark:text-rose-100"
                 }
               >
                 <AlertTriangle
@@ -1366,7 +1569,7 @@ function PreviewTableRow({
             ) : (
               <span
                 title={String(value)}
-                className="block truncate text-xs text-zinc-800 sm:text-sm"
+                className="block truncate text-xs text-zinc-800 dark:text-white sm:text-sm"
               >
                 {value}
               </span>
@@ -1378,7 +1581,7 @@ function PreviewTableRow({
         {hasError ? (
           <span
             title={issueTitle(row.issues)}
-            className="inline-flex max-w-full items-center gap-1 rounded-md border border-rose-500/20 bg-rose-500/10 px-1.5 py-0.5 text-[10px] font-semibold text-rose-700 sm:gap-1.5 sm:text-[11px]"
+            className="inline-flex max-w-full items-center gap-1 rounded-md border border-rose-500/20 bg-rose-500/10 px-1.5 py-0.5 text-[10px] font-semibold text-rose-700 dark:text-rose-200 sm:gap-1.5 sm:text-[11px]"
           >
             <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-rose-500" />
             <span className="truncate">
@@ -1388,7 +1591,7 @@ function PreviewTableRow({
         ) : hasIssues ? (
           <span
             title={issueTitle(row.issues)}
-            className="inline-flex max-w-full items-center gap-1 rounded-md border border-amber-500/30 bg-amber-500/10 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800 sm:gap-1.5 sm:text-[11px]"
+            className="inline-flex max-w-full items-center gap-1 rounded-md border border-amber-500/30 bg-amber-500/10 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800 dark:text-amber-200 sm:gap-1.5 sm:text-[11px]"
           >
             <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-amber-500" />
             <span className="truncate">
@@ -1396,7 +1599,7 @@ function PreviewTableRow({
             </span>
           </span>
         ) : (
-          <span className="inline-flex max-w-full items-center gap-1 rounded-md border border-emerald-500/20 bg-emerald-500/10 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700 sm:gap-1.5 sm:text-[11px]">
+          <span className="inline-flex max-w-full items-center gap-1 rounded-md border border-emerald-500/20 bg-emerald-500/10 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700 dark:border-emerald-400/30 dark:text-emerald-200 sm:gap-1.5 sm:text-[11px]">
             <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-500" />
             <span className="truncate">{t("upload.rowOk")}</span>
           </span>
@@ -1404,7 +1607,13 @@ function PreviewTableRow({
       </td>
     </tr>
     {hasIssues ? (
-      <tr className={hasError ? "bg-rose-50/70" : "bg-amber-50/70"}>
+      <tr
+        className={
+          hasError
+            ? "border-b border-rose-100 bg-rose-50/70 dark:border-rose-900/50 dark:bg-rose-950/50"
+            : "border-b border-amber-100 bg-amber-50/70 dark:border-amber-900/50 dark:bg-amber-950/40"
+        }
+      >
         <td />
         <td colSpan={columns.length + 1} className="px-1.5 pb-2 sm:px-2">
           <ul className="space-y-1">
@@ -1415,8 +1624,8 @@ function PreviewTableRow({
                   key={`${issue.code}-${issue.field ?? ""}-${i}`}
                   className={
                     warn
-                      ? "flex items-start gap-1.5 text-xs text-amber-900 sm:text-sm"
-                      : "flex items-start gap-1.5 text-xs text-rose-800 sm:text-sm"
+                      ? "flex items-start gap-1.5 text-xs text-amber-900 dark:text-amber-100 sm:text-sm"
+                      : "flex items-start gap-1.5 text-xs text-rose-800 dark:text-rose-100 sm:text-sm"
                   }
                 >
                   <AlertTriangle

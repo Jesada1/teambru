@@ -1,0 +1,761 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="utf-8" />
+  <title>Real PDF pipeline test</title>
+  <style>
+    body { margin: 0; padding: 12px; background: #333; color: #fff; font-family: system-ui, sans-serif; }
+    #status { margin-bottom: 10px; font-size: 13px; }
+    .row { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-start; }
+    canvas, img { background: #fff; box-shadow: 0 4px 20px rgb(0 0 0 / 0.4); }
+    #subjects-crop { border: 2px solid #0f0; }
+    #host { position: fixed; left: -140vw; top: 0; background: #fff; }
+    
+  
+@font-face {
+  font-family: "TH SarabunPSK";
+  src: url("/fonts/THSarabunPSK.woff2") format("woff2");
+  font-weight: 400;
+  font-style: normal;
+  font-display: block;
+}
+@font-face {
+  font-family: "TH SarabunPSK";
+  src: url("/fonts/THSarabunPSK-Bold.woff2") format("woff2");
+  font-weight: 600;
+  font-style: normal;
+  font-display: block;
+}
+@font-face {
+  font-family: "TH SarabunPSK";
+  src: url("/fonts/THSarabunPSK-Bold.woff2") format("woff2");
+  font-weight: 700;
+  font-style: normal;
+  font-display: block;
+}
+
+  * { box-sizing: border-box; }
+  /* Do NOT set -webkit-text-fill-color here — html2canvas double-paints Thai glyphs. */
+  .tt-root {
+    color: #000;
+    -webkit-font-smoothing: antialiased;
+  }
+  .tt-root * {
+    color: #000;
+    opacity: 1;
+  }
+  .tt-root {
+    margin: 0;
+    padding: 4px 6px 3px;
+    font-family: "TH SarabunPSK", "TH Sarabun New", Sarabun, sans-serif;
+    background: #fff;
+    width: 1240px;
+  }
+  .top {
+    display: grid;
+    grid-template-columns: 280px 1fr;
+    gap: 5px;
+    margin-bottom: 5px;
+    align-items: stretch;
+    width: 1220px;
+  }
+  .info {
+    border: 1px solid #000;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    height: 100%;
+    align-self: stretch;
+    background: #fff;
+  }
+  .info-title {
+    background: #fff;
+    border-bottom: 1px solid #000;
+    font-size: 15px;
+    font-weight: 700;
+    padding: 3px 7px;
+    letter-spacing: 0.02em;
+  }
+  .info-body {
+    padding: 4px 7px 5px;
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    flex: 1 1 auto;
+    justify-content: center;
+    background: #fff;
+  }
+  .info .college {
+    font-size: 18px;
+    font-weight: 700;
+    line-height: 1.25;
+    margin-bottom: 1px;
+  }
+  .info-row {
+    display: grid;
+    grid-template-columns: 82px 1fr;
+    gap: 4px;
+    align-items: baseline;
+    font-size: 14px;
+    line-height: 1.25;
+  }
+  .info-row .label {
+    font-size: 13px;
+    font-weight: 700;
+  }
+  .info-row .value {
+    font-weight: 700;
+    font-size: 14px;
+  }
+  .subjects-panel {
+    border: 1px solid #000;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    min-width: 0;
+    background: #fff;
+  }
+  .subjects-title {
+    background: #fff;
+    border-bottom: 1px solid #000;
+    padding: 3px 7px;
+    font-size: 14px;
+    font-weight: 700;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+  .subjects-title .hint {
+    font-size: 12px;
+    font-weight: 700;
+  }
+  .subjects {
+    border-collapse: collapse;
+    border-spacing: 0;
+    font-size: 13px;
+    background: #fff;
+    /* Overlap panel edge so outer line stays single */
+    margin: -1px;
+    width: calc(100% + 2px);
+  }
+  .subjects th, .subjects td {
+    border: 1px solid #000;
+    padding: 0;
+    background: #fff;
+    /* Do not use flex in cells — html2canvas clips Thai vowels/tone marks. */
+    vertical-align: middle;
+  }
+  .subjects .cell {
+    display: block;
+    min-height: 28px;
+    padding: 7px 6px 8px;
+    line-height: 1.65;
+    width: 100%;
+    box-sizing: border-box;
+  }
+  .subjects .cell-left {
+    text-align: left;
+  }
+  .subjects .cell-center {
+    text-align: center;
+  }
+  .subjects thead th {
+    background: #f3f3f3;
+    font-weight: 700;
+    font-size: 12px;
+  }
+  .subjects tbody tr:nth-child(even) td {
+    background: #f7f7f7;
+  }
+  .subjects .num { width: 30px; font-weight: 700; }
+  .subjects .code-cell {
+    font-weight: 700;
+    font-family: "TH SarabunPSK", "TH Sarabun New", Sarabun, sans-serif;
+    white-space: nowrap;
+    width: 108px;
+  }
+  .subjects .name-cell {
+    font-weight: 700;
+  }
+  .subjects .group-cell {
+    white-space: nowrap;
+    font-weight: 700;
+    width: 78px;
+  }
+  .subjects .hours-cell {
+    font-weight: 700;
+  }
+  .subjects tfoot td {
+    font-weight: 700;
+    background: #f3f3f3;
+  }
+  .sched-wrap {
+    border: 1px solid #000;
+    width: 1220px;
+    overflow: hidden;
+    background: #000;
+  }
+  .sched {
+    display: grid;
+    grid-template-columns: 100px 72px repeat(4, 96px) 76px repeat(6, 96px);
+    width: 100%;
+    max-width: 1220px;
+    font-size: 16px;
+    justify-items: stretch;
+    align-items: stretch;
+    background: #000;
+    gap: 1px;
+  }
+  .g-cell, .g-day, .g-corner, .g-flag-h {
+    border: none;
+    min-height: 68px;
+    width: 100%;
+    min-width: 0;
+    background: #fff;
+  }
+  .g-corner, .g-flag-h, .g-head, .g-day, .g-flag {
+    background: #fff;
+    font-weight: 700;
+    display: block;
+    text-align: center;
+    padding: 6px 4px;
+    min-height: 46px;
+  }
+  .g-day {
+    background: #fff;
+    font-size: 16px;
+    line-height: 1.4;
+    min-height: 68px;
+    padding-top: 18px;
+  }
+  .g-flag {
+    background: #fff;
+    font-size: 12px;
+    font-weight: 700;
+    line-height: 1.4;
+    min-height: 68px;
+    padding-top: 12px;
+  }
+  .g-flag .flag-a,
+  .g-flag .flag-b {
+    display: block;
+    line-height: 1.55;
+  }
+  .g-corner { font-size: 12px; line-height: 1.5; }
+  .g-flag-h { font-size: 11px; line-height: 1.45; }
+  .g-head .ptime {
+    font-size: 13px;
+    font-weight: 700;
+    white-space: nowrap;
+    line-height: 1.4;
+  }
+  .g-head .pnum {
+    margin-top: 0;
+    font-size: 17px;
+    font-weight: 700;
+    line-height: 1.4;
+  }
+  .g-empty { background: #fff; }
+  /* Header only: label พักเที่ยง clearly in one column */
+  .g-lunch {
+    background: #fff !important;
+    font-weight: 700;
+    display: block;
+    text-align: center;
+    padding: 10px 3px;
+    min-height: 54px;
+  }
+  .g-lunch .pnum {
+    margin-top: 0;
+    font-size: 15px;
+    font-weight: 700;
+    line-height: 1.4;
+  }
+  .g-lunch .ptime {
+    margin-top: 0;
+    font-size: 12px;
+    font-weight: 700;
+    white-space: nowrap;
+    line-height: 1.4;
+  }
+  /* Day cells under lunch: blank white slot */
+  .g-lunch-slot {
+    background: #fff !important;
+    min-height: 68px;
+  }
+  /* Sample layout: when / bold code / room·group — block only (no flex for html2canvas). */
+  .g-filled {
+    display: block;
+    text-align: center;
+    min-height: 68px;
+    min-width: 0;
+    background: #fff;
+    padding: 0;
+  }
+  .g-filled-inner {
+    display: block;
+    padding: 6px 5px 8px;
+    text-align: center;
+  }
+  .g-filled .when {
+    font-size: 13px;
+    font-weight: 700;
+    line-height: 1.4;
+    margin: 0 0 1px;
+    max-width: 100%;
+  }
+  .g-filled.span-wide .when { font-size: 14px; }
+  .g-filled.span-one .when { font-size: 12px; }
+  .g-filled .code {
+    font-weight: 700;
+    font-size: 22px;
+    line-height: 1.4;
+    max-width: 100%;
+    white-space: nowrap;
+    margin: 0 0 2px;
+  }
+  .g-filled.span-wide .code { font-size: 24px; }
+  .g-filled.span-one .code { font-size: 18px; }
+  .g-filled .meta {
+    font-size: 13px;
+    font-weight: 700;
+    line-height: 1.4;
+    max-width: 100%;
+    margin: 0;
+    white-space: normal;
+    word-break: break-word;
+  }
+  .g-filled.span-wide .meta { font-size: 14px; }
+  .g-filled.span-one .meta { font-size: 12px; }
+  .footer {
+    margin-top: 5px;
+    width: 1220px;
+    font-size: 15px;
+    font-weight: 700;
+    display: flex;
+    justify-content: space-between;
+    gap: 10px;
+  }
+  </style>
+</head>
+<body>
+  <div id="status">Running real PDF pipeline (html2canvas → jsPDF)…</div>
+  <div class="row">
+    <div>
+      <div>Subjects panel crop from PDF canvas</div>
+      <canvas id="subjects-crop"></canvas>
+    </div>
+    <div>
+      <div>Full page as embedded in PDF</div>
+      <canvas id="page-preview" style="width:900px;height:auto;"></canvas>
+    </div>
+  </div>
+  <div id="host">
+  <div class="tt-root">
+    <div class="top">
+      <div class="info">
+        <div class="info-title">ข้อมูลอาจารย์ / เอกสาร</div>
+        <div class="info-body">
+          <div class="college">วิทยาลัยเทคนิคบุรีรัมย์</div>
+          <div class="info-row"><span class="label">ภาคเรียน</span><span class="value">2/2569</span></div>
+          <div class="info-row"><span class="label">ชื่อ-สกุล</span><span class="value">ดร.สมชาย ใจดี</span></div>
+          <div class="info-row"><span class="label">แผนกวิชา</span><span class="value">เทคโนโลยีสารสนเทศ</span></div>
+          <div class="info-row"><span class="label">เอกสาร</span><span class="value">ตารางสอนรายสัปดาห์</span></div>
+          <div class="info-row"><span class="label">ภาระสอน</span><span class="value">จัดได้ 30 / 30 คาบ (ขั้นต่ำ 30) / สัปดาห์</span></div>
+        </div>
+      </div>
+      <div class="subjects-panel">
+        <div class="subjects-title">
+          <span>รายวิชาที่สอน (6 รายการ)</span>
+          <span class="hint">เรียงตามกลุ่มเรียน</span>
+        </div>
+        <table class="subjects">
+          <thead>
+            <tr>
+              <th><span class="cell cell-center">#</span></th>
+              <th><span class="cell cell-center">รหัสวิชา</span></th>
+              <th><span class="cell cell-center">ชื่อรายวิชา</span></th>
+              <th><span class="cell cell-center">กลุ่ม</span></th>
+              <th><span class="cell cell-center">ท.</span></th>
+              <th><span class="cell cell-center">ป.</span></th>
+              <th><span class="cell cell-center">น.</span></th>
+              <th><span class="cell cell-center">ช.</span></th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+        <td class="num"><span class="cell cell-left">1</span></td>
+        <td class="code-cell"><span class="cell cell-left">30901-1001</span></td>
+        <td class="name-cell"><span class="cell cell-left">การเขียนโปรแกรมคอมพิวเตอร์ชั้นสูง</span></td>
+        <td class="group-cell"><span class="cell cell-left">ปวส.1/1</span></td>
+        <td class="hours-cell"><span class="cell cell-center">1</span></td>
+        <td class="hours-cell"><span class="cell cell-center">4</span></td>
+        <td class="hours-cell"><span class="cell cell-center">3</span></td>
+        <td class="hours-cell"><span class="cell cell-center">5</span></td>
+      </tr><tr>
+        <td class="num"><span class="cell cell-left">2</span></td>
+        <td class="code-cell"><span class="cell cell-left">30901-1003</span></td>
+        <td class="name-cell"><span class="cell cell-left">การวิเคราะห์และออกแบบระบบงาน</span></td>
+        <td class="group-cell"><span class="cell cell-left">ปวส.1/1</span></td>
+        <td class="hours-cell"><span class="cell cell-center">5</span></td>
+        <td class="hours-cell"><span class="cell cell-center">0</span></td>
+        <td class="hours-cell"><span class="cell cell-center">3</span></td>
+        <td class="hours-cell"><span class="cell cell-center">5</span></td>
+      </tr><tr>
+        <td class="num"><span class="cell cell-left">3</span></td>
+        <td class="code-cell"><span class="cell cell-left">30901-1002</span></td>
+        <td class="name-cell"><span class="cell cell-left">ระบบจัดการฐานข้อมูล</span></td>
+        <td class="group-cell"><span class="cell cell-left">ปวส.1/2</span></td>
+        <td class="hours-cell"><span class="cell cell-center">1</span></td>
+        <td class="hours-cell"><span class="cell cell-center">3</span></td>
+        <td class="hours-cell"><span class="cell cell-center">2</span></td>
+        <td class="hours-cell"><span class="cell cell-center">4</span></td>
+      </tr><tr>
+        <td class="num"><span class="cell cell-left">4</span></td>
+        <td class="code-cell"><span class="cell cell-left">30901-2001</span></td>
+        <td class="name-cell"><span class="cell cell-left">การเรียนรู้ของเครื่องและการประยุกต์</span></td>
+        <td class="group-cell"><span class="cell cell-left">ปวส.2/1</span></td>
+        <td class="hours-cell"><span class="cell cell-center">1</span></td>
+        <td class="hours-cell"><span class="cell cell-center">5</span></td>
+        <td class="hours-cell"><span class="cell cell-center">3</span></td>
+        <td class="hours-cell"><span class="cell cell-center">6</span></td>
+      </tr><tr>
+        <td class="num"><span class="cell cell-left">5</span></td>
+        <td class="code-cell"><span class="cell cell-left">30901-2003</span></td>
+        <td class="name-cell"><span class="cell cell-left">การประมวลผลข้อมูลขนาดใหญ่</span></td>
+        <td class="group-cell"><span class="cell cell-left">ปวส.2/1</span></td>
+        <td class="hours-cell"><span class="cell cell-center">1</span></td>
+        <td class="hours-cell"><span class="cell cell-center">4</span></td>
+        <td class="hours-cell"><span class="cell cell-center">3</span></td>
+        <td class="hours-cell"><span class="cell cell-center">5</span></td>
+      </tr><tr>
+        <td class="num"><span class="cell cell-left">6</span></td>
+        <td class="code-cell"><span class="cell cell-left">30901-2002</span></td>
+        <td class="name-cell"><span class="cell cell-left">ปัญญาประดิษฐ์เชิงลึกและระบบผู้เชี่ยวชาญ</span></td>
+        <td class="group-cell"><span class="cell cell-left">ปวส.2/2</span></td>
+        <td class="hours-cell"><span class="cell cell-center">1</span></td>
+        <td class="hours-cell"><span class="cell cell-center">4</span></td>
+        <td class="hours-cell"><span class="cell cell-center">3</span></td>
+        <td class="hours-cell"><span class="cell cell-center">5</span></td>
+      </tr>
+          </tbody>
+          <tfoot>
+            <tr>
+              <td colspan="4"><span class="cell cell-left">รวมทั้งหมด</span></td>
+              <td class="hours-cell"><span class="cell cell-center">10</span></td>
+              <td class="hours-cell"><span class="cell cell-center">20</span></td>
+              <td class="hours-cell"><span class="cell cell-center">17</span></td>
+              <td class="hours-cell"><span class="cell cell-center">30</span></td>
+            </tr>
+          </tfoot>
+        </table>
+      </div>
+    </div>
+
+    <div class="sched-wrap">
+      <div class="sched">
+        <div class="g-corner">วัน / เวลา</div>
+        <div class="g-flag-h">07:30-08:15</div>
+        <div class="g-cell g-head">
+        <div class="ptime">08:15-09:15</div>
+        <div class="pnum">1</div>
+      </div><div class="g-cell g-head">
+        <div class="ptime">09:15-10:15</div>
+        <div class="pnum">2</div>
+      </div><div class="g-cell g-head">
+        <div class="ptime">10:15-11:15</div>
+        <div class="pnum">3</div>
+      </div><div class="g-cell g-head">
+        <div class="ptime">11:15-12:15</div>
+        <div class="pnum">4</div>
+      </div><div class="g-cell g-head g-lunch">
+        <div class="pnum">พักเที่ยง</div>
+        <div class="ptime">12:15-13:15</div>
+      </div><div class="g-cell g-head">
+        <div class="ptime">13:15-14:15</div>
+        <div class="pnum">5</div>
+      </div><div class="g-cell g-head">
+        <div class="ptime">14:15-15:15</div>
+        <div class="pnum">6</div>
+      </div><div class="g-cell g-head">
+        <div class="ptime">15:15-16:15</div>
+        <div class="pnum">7</div>
+      </div><div class="g-cell g-head">
+        <div class="ptime">16:15-17:15</div>
+        <div class="pnum">8</div>
+      </div><div class="g-cell g-head">
+        <div class="ptime">17:15-18:15</div>
+        <div class="pnum">9</div>
+      </div><div class="g-cell g-head">
+        <div class="ptime">18:15-19:15</div>
+        <div class="pnum">10</div>
+      </div>
+        <div class="g-day">วันจันทร์</div>
+      <div class="g-cell g-flag"><span class="flag-a">กิจกรรม</span><span class="flag-b">หน้าเสาธง</span></div>
+      <div class="g-cell g-empty" style="grid-column: span 1"></div><div class="g-cell g-empty" style="grid-column: span 1"></div><div class="g-cell g-empty" style="grid-column: span 1"></div><div class="g-cell g-empty" style="grid-column: span 1"></div><div class="g-cell g-lunch-slot" aria-label="พักเที่ยง"></div><div class="g-cell g-filled span-mid" style="grid-column: span 2; background:#fff;">
+          <div class="g-filled-inner">
+            <div class="when">13:15-15:15 · 2 ชม.</div>
+            <div class="code">30901-1003</div>
+            <div class="meta">R201 ห้องเรียนทฤษฎีไอที · ปวส.1/1</div>
+          </div>
+        </div><div class="g-cell g-empty" style="grid-column: span 1"></div><div class="g-cell g-empty" style="grid-column: span 1"></div><div class="g-cell g-filled span-mid" style="grid-column: span 2; background:#fff;">
+          <div class="g-filled-inner">
+            <div class="when">17:15-19:15 · 2 ชม.</div>
+            <div class="code">30901-1002</div>
+            <div class="meta">R102 ห้องปฏิบัติการเครือข่ายและระบบ · ปวส.1/2</div>
+          </div>
+        </div><div class="g-day">วันอังคาร</div>
+      <div class="g-cell g-flag"><span class="flag-a">กิจกรรม</span><span class="flag-b">หน้าเสาธง</span></div>
+      <div class="g-cell g-filled span-one" style="grid-column: span 1; background:#fff;">
+          <div class="g-filled-inner">
+            <div class="when">08:15-09:15 · 1 ชม.</div>
+            <div class="code">30901-2001</div>
+            <div class="meta">R103 ห้องปฏิบัติการพัฒนาซอฟต์แวร์ · ปวส.2/1</div>
+          </div>
+        </div><div class="g-cell g-filled span-one" style="grid-column: span 1; background:#fff;">
+          <div class="g-filled-inner">
+            <div class="when">09:15-10:15 · 1 ชม.</div>
+            <div class="code">30901-1002</div>
+            <div class="meta">R102 ห้องปฏิบัติการเครือข่ายและระบบ · ปวส.1/2</div>
+          </div>
+        </div><div class="g-cell g-filled span-one" style="grid-column: span 1; background:#fff;">
+          <div class="g-filled-inner">
+            <div class="when">10:15-11:15 · 1 ชม.</div>
+            <div class="code">30901-2002</div>
+            <div class="meta">R103 ห้องปฏิบัติการพัฒนาซอฟต์แวร์ · ปวส.2/2</div>
+          </div>
+        </div><div class="g-cell g-empty" style="grid-column: span 1"></div><div class="g-cell g-lunch-slot" aria-label="พักเที่ยง"></div><div class="g-cell g-filled span-one" style="grid-column: span 1; background:#fff;">
+          <div class="g-filled-inner">
+            <div class="when">13:15-14:15 · 1 ชม.</div>
+            <div class="code">30901-1003</div>
+            <div class="meta">R201 ห้องเรียนทฤษฎีไอที · ปวส.1/1</div>
+          </div>
+        </div><div class="g-cell g-filled span-one" style="grid-column: span 1; background:#fff;">
+          <div class="g-filled-inner">
+            <div class="when">14:15-15:15 · 1 ชม.</div>
+            <div class="code">30901-2001</div>
+            <div class="meta">R101 ห้องปฏิบัติการ AI &amp; Data Science · ปวส.2/1</div>
+          </div>
+        </div><div class="g-cell g-empty" style="grid-column: span 1"></div><div class="g-cell g-empty" style="grid-column: span 1"></div><div class="g-cell g-empty" style="grid-column: span 1"></div><div class="g-cell g-filled span-one" style="grid-column: span 1; background:#fff;">
+          <div class="g-filled-inner">
+            <div class="when">18:15-19:15 · 1 ชม.</div>
+            <div class="code">30901-1001</div>
+            <div class="meta">R102 ห้องปฏิบัติการเครือข่ายและระบบ · ปวส.1/1</div>
+          </div>
+        </div><div class="g-day">วันพุธ</div>
+      <div class="g-cell g-flag"><span class="flag-a">กิจกรรม</span><span class="flag-b">หน้าเสาธง</span></div>
+      <div class="g-cell g-filled span-one" style="grid-column: span 1; background:#fff;">
+          <div class="g-filled-inner">
+            <div class="when">08:15-09:15 · 1 ชม.</div>
+            <div class="code">30901-1003</div>
+            <div class="meta">R201 ห้องเรียนทฤษฎีไอที · ปวส.1/1</div>
+          </div>
+        </div><div class="g-cell g-filled span-one" style="grid-column: span 1; background:#fff;">
+          <div class="g-filled-inner">
+            <div class="when">09:15-10:15 · 1 ชม.</div>
+            <div class="code">30901-1002</div>
+            <div class="meta">R101 ห้องปฏิบัติการ AI &amp; Data Science · ปวส.1/2</div>
+          </div>
+        </div><div class="g-cell g-filled span-one" style="grid-column: span 1; background:#fff;">
+          <div class="g-filled-inner">
+            <div class="when">10:15-11:15 · 1 ชม.</div>
+            <div class="code">30901-2002</div>
+            <div class="meta">R101 ห้องปฏิบัติการ AI &amp; Data Science · ปวส.2/2</div>
+          </div>
+        </div><div class="g-cell g-filled span-one" style="grid-column: span 1; background:#fff;">
+          <div class="g-filled-inner">
+            <div class="when">11:15-12:15 · 1 ชม.</div>
+            <div class="code">30901-2002</div>
+            <div class="meta">R102 ห้องปฏิบัติการเครือข่ายและระบบ · ปวส.2/2</div>
+          </div>
+        </div><div class="g-cell g-lunch-slot" aria-label="พักเที่ยง"></div><div class="g-cell g-empty" style="grid-column: span 1"></div><div class="g-cell g-empty" style="grid-column: span 1"></div><div class="g-cell g-empty" style="grid-column: span 1"></div><div class="g-cell g-empty" style="grid-column: span 1"></div><div class="g-cell g-empty" style="grid-column: span 1"></div><div class="g-cell g-filled span-one" style="grid-column: span 1; background:#fff;">
+          <div class="g-filled-inner">
+            <div class="when">18:15-19:15 · 1 ชม.</div>
+            <div class="code">30901-2002</div>
+            <div class="meta">R101 ห้องปฏิบัติการ AI &amp; Data Science · ปวส.2/2</div>
+          </div>
+        </div><div class="g-day">วันพฤหัสบดี</div>
+      <div class="g-cell g-flag"><span class="flag-a">กิจกรรม</span><span class="flag-b">หน้าเสาธง</span></div>
+      <div class="g-cell g-filled span-one" style="grid-column: span 1; background:#fff;">
+          <div class="g-filled-inner">
+            <div class="when">08:15-09:15 · 1 ชม.</div>
+            <div class="code">30901-2001</div>
+            <div class="meta">R101 ห้องปฏิบัติการ AI &amp; Data Science · ปวส.2/1</div>
+          </div>
+        </div><div class="g-cell g-filled span-one" style="grid-column: span 1; background:#fff;">
+          <div class="g-filled-inner">
+            <div class="when">09:15-10:15 · 1 ชม.</div>
+            <div class="code">30901-1001</div>
+            <div class="meta">R103 ห้องปฏิบัติการพัฒนาซอฟต์แวร์ · ปวส.1/1</div>
+          </div>
+        </div><div class="g-cell g-filled span-mid" style="grid-column: span 2; background:#fff;">
+          <div class="g-filled-inner">
+            <div class="when">10:15-12:15 · 2 ชม.</div>
+            <div class="code">30901-1001</div>
+            <div class="meta">R102 ห้องปฏิบัติการเครือข่ายและระบบ · ปวส.1/1</div>
+          </div>
+        </div><div class="g-cell g-lunch-slot" aria-label="พักเที่ยง"></div><div class="g-cell g-filled span-one" style="grid-column: span 1; background:#fff;">
+          <div class="g-filled-inner">
+            <div class="when">13:15-14:15 · 1 ชม.</div>
+            <div class="code">30901-2002</div>
+            <div class="meta">R101 ห้องปฏิบัติการ AI &amp; Data Science · ปวส.2/2</div>
+          </div>
+        </div><div class="g-cell g-filled span-one" style="grid-column: span 1; background:#fff;">
+          <div class="g-filled-inner">
+            <div class="when">14:15-15:15 · 1 ชม.</div>
+            <div class="code">30901-2001</div>
+            <div class="meta">R103 ห้องปฏิบัติการพัฒนาซอฟต์แวร์ · ปวส.2/1</div>
+          </div>
+        </div><div class="g-cell g-empty" style="grid-column: span 1"></div><div class="g-cell g-empty" style="grid-column: span 1"></div><div class="g-cell g-empty" style="grid-column: span 1"></div><div class="g-cell g-filled span-one" style="grid-column: span 1; background:#fff;">
+          <div class="g-filled-inner">
+            <div class="when">18:15-19:15 · 1 ชม.</div>
+            <div class="code">30901-1001</div>
+            <div class="meta">R102 ห้องปฏิบัติการเครือข่ายและระบบ · ปวส.1/1</div>
+          </div>
+        </div><div class="g-day">วันศุกร์</div>
+      <div class="g-cell g-flag"><span class="flag-a">กิจกรรม</span><span class="flag-b">หน้าเสาธง</span></div>
+      <div class="g-cell g-filled span-one" style="grid-column: span 1; background:#fff;">
+          <div class="g-filled-inner">
+            <div class="when">08:15-09:15 · 1 ชม.</div>
+            <div class="code">30901-2001</div>
+            <div class="meta">R102 ห้องปฏิบัติการเครือข่ายและระบบ · ปวส.2/1</div>
+          </div>
+        </div><div class="g-cell g-filled span-wide" style="grid-column: span 3; background:#fff;">
+          <div class="g-filled-inner">
+            <div class="when">09:15-12:15 · 3 ชม.</div>
+            <div class="code">30901-2003</div>
+            <div class="meta">R102 ห้องปฏิบัติการเครือข่ายและระบบ · ปวส.2/1</div>
+          </div>
+        </div><div class="g-cell g-lunch-slot" aria-label="พักเที่ยง"></div><div class="g-cell g-filled span-one" style="grid-column: span 1; background:#fff;">
+          <div class="g-filled-inner">
+            <div class="when">13:15-14:15 · 1 ชม.</div>
+            <div class="code">30901-1003</div>
+            <div class="meta">R201 ห้องเรียนทฤษฎีไอที · ปวส.1/1</div>
+          </div>
+        </div><div class="g-cell g-filled span-one" style="grid-column: span 1; background:#fff;">
+          <div class="g-filled-inner">
+            <div class="when">14:15-15:15 · 1 ชม.</div>
+            <div class="code">30901-2001</div>
+            <div class="meta">R102 ห้องปฏิบัติการเครือข่ายและระบบ · ปวส.2/1</div>
+          </div>
+        </div><div class="g-cell g-filled span-mid" style="grid-column: span 2; background:#fff;">
+          <div class="g-filled-inner">
+            <div class="when">15:15-17:15 · 2 ชม.</div>
+            <div class="code">30901-2003</div>
+            <div class="meta">R102 ห้องปฏิบัติการเครือข่ายและระบบ · ปวส.2/1</div>
+          </div>
+        </div><div class="g-cell g-empty" style="grid-column: span 1"></div><div class="g-cell g-empty" style="grid-column: span 1"></div>
+      </div>
+    </div>
+
+    <div class="footer">
+      <div>เอกสารตารางสอนอาจารย์ · สร้างจากระบบ Hybrid AI &amp; CSP</div>
+      <div>คาบที่สอน 30 คาบ / สัปดาห์</div>
+    </div>
+  </div></div>
+  <script src="https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.2/dist/jspdf.umd.min.js"></script>
+  <script>
+    async function run() {
+      const status = document.getElementById("status");
+      try {
+        await document.fonts.ready;
+        await new Promise((r) => setTimeout(r, 200));
+        const target = document.querySelector("#host .tt-root");
+        if (!target) throw new Error("missing .tt-root");
+        const captureWidth = Math.ceil(Math.max(target.scrollWidth, target.offsetWidth, 1000));
+        document.getElementById("host").style.width = captureWidth + "px";
+
+        const canvas = await html2canvas(target, {
+          scale: 2,
+          useCORS: true,
+          allowTaint: true,
+          backgroundColor: "#ffffff",
+          logging: false,
+          windowWidth: captureWidth,
+          width: captureWidth,
+          scrollX: 0,
+          scrollY: 0,
+          onclone: (doc) => {
+            const cloned = doc.querySelector("#host .tt-root");
+            if (!cloned) return;
+            cloned.style.color = "#000";
+            cloned.querySelectorAll("*").forEach((el) => {
+              el.style.color = "#000";
+              el.style.opacity = "1";
+              el.style.removeProperty("-webkit-text-fill-color");
+            });
+          },
+        });
+
+        const page = document.getElementById("page-preview");
+        page.width = canvas.width;
+        page.height = canvas.height;
+        page.getContext("2d").drawImage(canvas, 0, 0);
+
+        const panel = target.querySelector(".subjects-panel");
+        const crop = document.getElementById("subjects-crop");
+        if (panel) {
+          const hostR = target.getBoundingClientRect();
+          const r = panel.getBoundingClientRect();
+          const s = 2;
+          const sx = Math.max(0, Math.floor((r.left - hostR.left) * s));
+          const sy = Math.max(0, Math.floor((r.top - hostR.top) * s));
+          const sw = Math.max(1, Math.floor(r.width * s));
+          const sh = Math.max(1, Math.floor(r.height * s));
+          crop.width = sw;
+          crop.height = sh;
+          crop.style.width = Math.min(900, sw) + "px";
+          crop.style.height = "auto";
+          crop.getContext("2d").drawImage(canvas, sx, sy, sw, sh, 0, 0, sw, sh);
+        }
+
+        const { jsPDF } = window.jspdf;
+        const doc = new jsPDF({ orientation: "landscape", unit: "mm", format: "a4" });
+        const pageW = doc.internal.pageSize.getWidth();
+        const pageH = doc.internal.pageSize.getHeight();
+        const margin = 5;
+        const usableW = pageW - margin * 2;
+        const usableH = pageH - margin * 2;
+        const scale = Math.min(usableW / canvas.width, usableH / canvas.height);
+        const drawW = canvas.width * scale;
+        const drawH = canvas.height * scale;
+        const offsetX = margin + (usableW - drawW) / 2;
+        const offsetY = margin + (usableH - drawH) / 2;
+        const img = canvas.toDataURL("image/png");
+        doc.addImage(img, "PNG", offsetX, offsetY, drawW, drawH, undefined, "FAST");
+        while (doc.getNumberOfPages() > 1) doc.deletePage(doc.getNumberOfPages());
+
+        const dataUri = doc.output("datauristring");
+        window.__PDF_DATA_URI__ = dataUri;
+        window.__PDF_META__ = {
+          pageW, pageH, margin, usableW, usableH,
+          drawW, drawH, offsetX, offsetY, scale,
+          pages: doc.getNumberOfPages(),
+          fillW: drawW / usableW,
+          fillH: drawH / usableH,
+        };
+        window.__SUBJECTS_CROP_PNG__ = crop.toDataURL("image/png");
+        window.__PAGE_PNG__ = canvas.toDataURL("image/png");
+        window.__PIPELINE_DONE__ = true;
+
+        doc.save("teacher-timetable-A4-landscape.pdf");
+
+        const m = window.__PDF_META__;
+        status.textContent =
+          "A4 landscape PDF OK · page " + m.pageW + "×" + m.pageH + "mm" +
+          " · pages " + m.pages +
+          " · fill " + Math.round(m.fillW * 100) + "%×" + Math.round(m.fillH * 100) + "%" +
+          " · margin " + m.margin + "mm · ready to print";
+      } catch (err) {
+        window.__PIPELINE_DONE__ = false;
+        window.__PIPELINE_ERROR__ = String(err && err.message ? err.message : err);
+        status.textContent = "FAILED: " + window.__PIPELINE_ERROR__;
+        status.style.color = "#f88";
+      }
+    }
+    run();
+  </script>
+</body>
+</html>

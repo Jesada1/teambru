@@ -16,10 +16,10 @@ import { teacherRankKey } from "../lib/teacherLoad";
 
 /** Interactive target — prefer returning a strong feasible schedule quickly. */
 const TIME_LIMIT_MS = 1400;
-/** Cap for large teaching-load workbooks (e.g. รายวิชา.xlsx ≈ 100 periods). */
-const TIME_LIMIT_MAX_MS = 15000;
+/** Cap for large packs (Regional 120 periods / teaching-load workbooks). */
+const TIME_LIMIT_MAX_MS = 28000;
 /** Stop exploring a seed if the best depth has not improved for this long. */
-const PLATEAU_MS = 350;
+const PLATEAU_MS = 500;
 export interface LessonDemand {
   id: string;
   subjectId: string;
@@ -46,6 +46,8 @@ type HardGateMaps = {
   reservedSlotOwners: Map<string, Set<string>>;
   maxDayHoursByTeacher: Map<string, number>;
   maxWeekHoursByTeacher: Map<string, number>;
+  /** classGroupId → max periods/day (contest Regional: 5); absent = no cap */
+  maxDayHoursByGroup: Map<string, number>;
   parallelPeers: Map<string, Set<string>>;
   /** teacherId → class group ids they teach (for fill-in when a peer is off) */
   teacherGroupIds: Map<string, string[]>;
@@ -55,6 +57,8 @@ type HardGateMaps = {
   subjectPeriodTotals: Map<string, number>;
   /** subjects whose periods may be split across days (splitPolicy FLEXIBLE) */
   flexibleSubjects: Set<string>;
+  /** Forbid lunch-gap blocks (Regional contest) */
+  strictContiguousBlocks: boolean;
 };
 
 type SubjectDayBlock = {
@@ -76,6 +80,8 @@ interface Occupancy {
   teacherDayHours: Map<string, number>;
   /** teacherId → cumulative weekly periods already placed (H8) */
   teacherWeekHours: Map<string, number>;
+  /** `${classGroupId}|${day}` → periods already placed that day */
+  groupDayHours: Map<string, number>;
   /** `${subjectId}|${day}` → contiguous block so far (H12) */
   subjectDayBlocks: Map<string, SubjectDayBlock>;
 }
@@ -114,6 +120,7 @@ function createOccupancy(): Occupancy {
     groups: new Set(),
     teacherDayHours: new Map(),
     teacherWeekHours: new Map(),
+    groupDayHours: new Map(),
     subjectDayBlocks: new Map(),
   };
 }
@@ -137,22 +144,33 @@ export function isClockContiguous(
 
 /**
  * H12 — Column ช on ONE day, same room:
- * - No lunch slot → never teach during พักเที่ยง.
- * - Period numbers stay consecutive; P4→P5 OK (เว้นพักเที่ยงแล้วต่อบ่าย).
- * - Must not split across different days.
+ * - Period numbers consecutive; same room.
+ * - Default: P4→P5 lunch skip OK.
+ * - strictContiguousBlocks: wall-clock contiguous only (no lunch skip).
  */
 function wouldKeepContiguousBlock(
   block: SubjectDayBlock | undefined,
   period: number,
   roomId: string,
-  _periodSlotByPeriod: Map<number, TimeSlot>
+  periodSlotByPeriod: Map<number, TimeSlot>,
+  strict: boolean
 ): boolean {
   if (!block || block.periods.length === 0) return true;
   if (block.roomId !== roomId) return false;
   if (block.periods.includes(period)) return false;
   const min = Math.min(...block.periods);
   const max = Math.max(...block.periods);
-  return period === max + 1 || period === min - 1;
+  if (period === max + 1) {
+    return strict
+      ? isClockContiguous(periodSlotByPeriod, max, period)
+      : true;
+  }
+  if (period === min - 1) {
+    return strict
+      ? isClockContiguous(periodSlotByPeriod, period, min)
+      : true;
+  }
+  return false;
 }
 
 function isSlotFreeForDemand(
@@ -210,12 +228,30 @@ function maxFreeRunInPeriodRange(
 ): number {
   let best = 0;
   let run = 0;
+  let prev = -1;
   for (let p = periodLo; p <= periodHi; p++) {
-    if (isSlotFreeForDemand(occupancy, demand, `${day}_P${p}`, roomId, gates)) {
+    const free = isSlotFreeForDemand(
+      occupancy,
+      demand,
+      `${day}_P${p}`,
+      roomId,
+      gates
+    );
+    const contiguous =
+      prev < 0 ||
+      !gates.strictContiguousBlocks ||
+      isClockContiguous(gates.periodSlotByPeriod, prev, p);
+    if (free && (run === 0 || contiguous)) {
       run += 1;
       best = Math.max(best, run);
+      prev = p;
+    } else if (free && !contiguous) {
+      run = 1;
+      best = Math.max(best, run);
+      prev = p;
     } else {
       run = 0;
+      prev = -1;
     }
   }
   return best;
@@ -314,6 +350,11 @@ function buildHardGateMaps(input: ScheduleInput): HardGateMaps {
     maxWeekHoursByTeacher: new Map(
       input.teachers.map((t) => [t.id, t.maxHoursPerWeek])
     ),
+    maxDayHoursByGroup: new Map(
+      input.classGroups
+        .filter((g) => typeof g.maxPeriodsPerDay === "number")
+        .map((g) => [g.id, g.maxPeriodsPerDay as number])
+    ),
     parallelPeers: buildParallelPeers(input.classGroups),
     teacherGroupIds,
     periodSlotByPeriod,
@@ -325,6 +366,7 @@ function buildHardGateMaps(input: ScheduleInput): HardGateMaps {
     flexibleSubjects: new Set(
       input.subjects.filter((s) => s.splitPolicy === "FLEXIBLE").map((s) => s.id)
     ),
+    strictContiguousBlocks: Boolean(input.strictContiguousBlocks),
   };
 }
 
@@ -429,6 +471,16 @@ function isHardFeasible(
     return false;
   }
 
+  // Group max periods per day (Regional contest: ≤5)
+  const maxGroupDay = gates.maxDayHoursByGroup.get(demand.classGroupId);
+  if (typeof maxGroupDay === "number") {
+    const groupDayKey = teacherDayKey(demand.classGroupId, timeSlot.day);
+    const usedGroupDay = occupancy.groupDayHours.get(groupDayKey) ?? 0;
+    if (usedGroupDay + 1 > maxGroupDay) {
+      return false;
+    }
+  }
+
   // H9 — class group unavailable
   if (gates.groupUnavailable.get(demand.classGroupId)?.has(slotKey)) {
     return false;
@@ -453,7 +505,7 @@ function isHardFeasible(
   }
 
   // H12 — full ช hours = one same-day consecutive-period block
-  // (ไม่สอนทับพักเที่ยง; P4→P5 เว้นไปบ่ายได้; ห้ามแยกหลายวัน)
+  // Default: P4→P5 lunch skip OK. strictContiguousBlocks: no lunch skip.
   // H12 applies only to SAME_DAY_BLOCK subjects; FLEXIBLE subjects may split across days.
   if (gates.flexibleSubjects.has(demand.subjectId)) return true;
 
@@ -468,7 +520,8 @@ function isHardFeasible(
       existingBlock,
       timeSlot.period,
       roomId,
-      gates.periodSlotByPeriod
+      gates.periodSlotByPeriod,
+      gates.strictContiguousBlocks
     )
   ) {
     return false;
@@ -478,7 +531,6 @@ function isHardFeasible(
   const placed = countPlacedPeriodsForSubject(occupancy, demand.subjectId);
   const remaining = total - placed;
   // First period: day must have a free consecutive run of all ช hours
-  // (period numbers; lunch wall-clock gap between P4/P5 is fine)
   if ((!existingBlock || existingBlock.periods.length === 0) && remaining >= 2) {
     const run = maxFreeRunInPeriodRange(
       occupancy,
@@ -542,6 +594,11 @@ function place(
     demand.teacherId,
     (occupancy.teacherWeekHours.get(demand.teacherId) ?? 0) + 1
   );
+  const groupDayKey = teacherDayKey(demand.classGroupId, timeSlot.day);
+  occupancy.groupDayHours.set(
+    groupDayKey,
+    (occupancy.groupDayHours.get(groupDayKey) ?? 0) + 1
+  );
 
   const blockKey = subjectDayKey(demand.subjectId, timeSlot.day);
   const existing = occupancy.subjectDayBlocks.get(blockKey);
@@ -575,6 +632,11 @@ function unplace(
   const nextWeek = (occupancy.teacherWeekHours.get(demand.teacherId) ?? 1) - 1;
   if (nextWeek <= 0) occupancy.teacherWeekHours.delete(demand.teacherId);
   else occupancy.teacherWeekHours.set(demand.teacherId, nextWeek);
+
+  const groupDayKey = teacherDayKey(demand.classGroupId, timeSlot.day);
+  const nextGroupDay = (occupancy.groupDayHours.get(groupDayKey) ?? 1) - 1;
+  if (nextGroupDay <= 0) occupancy.groupDayHours.delete(groupDayKey);
+  else occupancy.groupDayHours.set(groupDayKey, nextGroupDay);
 
   const blockKey = subjectDayKey(demand.subjectId, timeSlot.day);
   const block = occupancy.subjectDayBlocks.get(blockKey);
@@ -946,20 +1008,23 @@ export function solveSchedule(
   const demands = expandLessonDemands(input);
   // Small demos stay snappy but still finish leftover locked/activity periods;
   // larger packs keep enough budget to finish 100%.
-  const perDemandMs = demands.length <= 40 ? 70 : 110;
+  const perDemandMs =
+    demands.length <= 40 ? 70 : demands.length <= 80 ? 110 : 160;
   const timeBudgetMs = Math.min(
     TIME_LIMIT_MAX_MS,
     Math.max(TIME_LIMIT_MS, demands.length * perDemandMs)
   );
   // Reserve a slice of the budget for the local-search repair pass
-  const repairMs = Math.min(3000, Math.floor(timeBudgetMs * 0.2));
+  const repairMs = Math.min(4000, Math.floor(timeBudgetMs * 0.2));
   const overallDeadline = overallStart + timeBudgetMs - repairMs;
 
   // Fewer seeds for small problems; still explore a couple alternates when needed
   const seedAttempts =
     demands.length <= 40
       ? [seed, seed + 17, 7]
-      : [seed, seed + 17, 7, 123, seed + 41];
+      : demands.length <= 80
+        ? [seed, seed + 17, 7, 123, seed + 41]
+        : [seed, seed + 17, 7, 123, seed + 41, 2026, seed + 99];
   let bestResult: ScheduleResult | null = null;
 
   for (let si = 0; si < seedAttempts.length; si++) {

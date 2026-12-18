@@ -1,4 +1,4 @@
-import { solveSchedule } from "../engine/solver";
+import { solveSchedule } from "../services/solveService";
 import type { ScheduleInput, ScheduleResult } from "../types/schedule";
 
 export type SolveProgressInfo = {

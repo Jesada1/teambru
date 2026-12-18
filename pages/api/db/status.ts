@@ -1,7 +1,10 @@
 import type { NextApiRequest, NextApiResponse } from "next";
-import { getDatabaseStatus } from "../../../lib/persistSchedule";
+import { getDatabaseStatus } from "../../../services/dbStatusService";
 
-/** GET /api/db/status — connection health, table row counts and the last 10 saved runs. */
+/**
+ * Presentation (API) — GET /api/db/status
+ * Delegates to dbStatusService (logic) → dbStatusRepository (data).
+ */
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   if (req.method !== "GET") {
     res.setHeader("Allow", "GET");

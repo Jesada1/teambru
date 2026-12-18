@@ -12,7 +12,14 @@ import {
   Upload,
 } from "lucide-react";
 import { AppSidebar } from "./components/AppSidebar";
-import { FileUpload } from "./components/FileUpload";
+import {
+  FileUpload,
+  type ScheduleGeneratedMeta,
+} from "./components/FileUpload";
+import {
+  emptyRequirementsForm,
+  type RequirementsFormState,
+} from "./services/uploadService";
 import { GuideModal } from "./components/GuideModal";
 import { DashboardErrorBoundary } from "./components/DashboardErrorBoundary";
 import { JudgeDemoBar } from "./components/JudgeDemoBar";
@@ -33,15 +40,15 @@ import {
 } from "./context/LanguageContext";
 import { ThemeProvider, useTheme } from "./context/ThemeContext";
 import { ToastProvider, useToast } from "./context/ToastContext";
-import { solveSchedule } from "./lib/csp-engine";
+import { withStudents } from "./lib/students";
 import {
   handleExportExcel,
   handleExportPdf,
   type ExportMeta,
-} from "./lib/exportSchedule";
-import { generateSmallDataset } from "./lib/mockData";
-import { warmSolverWorker } from "./lib/solveAsync";
-import { withStudents } from "./lib/students";
+} from "./services/exportService";
+import { generateSmallDataset } from "./services/scenarioService";
+import { solveSchedule } from "./services/solveService";
+import { warmSolverWorker } from "./services/solveAsyncService";
 import type { ScheduleInput, ScheduleResult } from "./types/schedule";
 
 export type AppView = "upload" | "dashboard";
@@ -60,6 +67,9 @@ function AppShell() {
   const [scheduleInput, setScheduleInput] = useState<ScheduleInput | null>(
     null
   );
+  const [savedRequirementsText, setSavedRequirementsText] = useState("");
+  const [savedRequirementsForm, setSavedRequirementsForm] =
+    useState<RequirementsFormState>(emptyRequirementsForm);
   const [seed, setSeed] = useState<number>(42);
   const [customSeed, setCustomSeed] = useState("42");
   const [busy, setBusy] = useState(false);
@@ -79,9 +89,17 @@ function AppShell() {
   }, [view, busy, hasPreviewData, hasPreviewErrors]);
 
   const onScheduleGenerated = useCallback(
-    (result: ScheduleResult, input: ScheduleInput) => {
+    (
+      result: ScheduleResult,
+      input: ScheduleInput,
+      meta?: ScheduleGeneratedMeta
+    ) => {
       setScheduleResult(result);
       setScheduleInput(withStudents(input));
+      setSavedRequirementsText(meta?.requirementsText ?? "");
+      setSavedRequirementsForm(
+        meta?.requirementsForm ?? emptyRequirementsForm()
+      );
       setView("dashboard");
       setBusy(false);
     },
@@ -117,6 +135,8 @@ function AppShell() {
     }
     setScheduleResult(null);
     setScheduleInput(null);
+    setSavedRequirementsText("");
+    setSavedRequirementsForm(emptyRequirementsForm());
     setView("upload");
     setBusy(false);
     setHasPreviewData(false);
@@ -128,7 +148,7 @@ function AppShell() {
       meta?: ExportMeta & {
         viewLabel?: string;
         entityLabel?: string;
-        viewMode?: "teacher" | "room" | "classGroup" | "student";
+        viewMode?: "teacher" | "room" | "classGroup" | "student" | "subject";
         entityId?: string;
       }
     ) => {
@@ -163,7 +183,7 @@ function AppShell() {
       meta?: ExportMeta & {
         viewLabel?: string;
         entityLabel?: string;
-        viewMode?: "teacher" | "room" | "classGroup" | "student";
+        viewMode?: "teacher" | "room" | "classGroup" | "student" | "subject";
         entityId?: string;
       }
     ) => {
@@ -268,11 +288,11 @@ function AppShell() {
 
       <GuideModal open={guideOpen} onClose={closeGuide} />
 
-      <div className="app-frame flex min-h-dvh min-w-0 flex-col md:pl-[220px]">
+      <div className="app-frame flex min-h-dvh min-w-0 flex-col md:pl-[var(--ui-sidebar-w)]">
         <div className="app-shell-nav sticky top-0 z-40 bg-[var(--ui-bg)]">
         <JudgeDemoBar />
 
-        <header className="shrink-0 border-b border-zinc-200 bg-white pt-safe dark:border-[var(--ui-line)] dark:bg-[var(--ui-bg)]">
+        <header className="shrink-0 border-b border-[var(--ui-line)] bg-[var(--ui-surface)] pt-safe shadow-[var(--ui-shadow-xs)]">
           {busy ? (
             <div className="h-0.5 w-full overflow-hidden bg-zinc-100 dark:bg-zinc-800">
               <div
@@ -283,7 +303,7 @@ function AppShell() {
               />
             </div>
           ) : null}
-          <div className="flex flex-col gap-2 px-3 py-2 sm:px-5">
+          <div className="flex flex-col gap-2.5 px-3 py-2.5 sm:px-5 sm:py-3">
             <div className="flex min-w-0 items-center justify-between gap-2 sm:gap-3">
               <div className="min-w-0 flex-1 md:hidden">
                 <p className="font-display truncate text-sm font-semibold tracking-tight text-zinc-900 dark:text-zinc-50">
@@ -291,23 +311,23 @@ function AppShell() {
                 </p>
               </div>
               <div className="hidden min-w-0 md:block">
-                <p className="text-sm font-medium text-zinc-700 dark:text-zinc-200">
+                <p className="text-sm font-semibold text-zinc-800 dark:text-zinc-100">
                   {(lang === "th"
                     ? account.displayNameTh
                     : account.displayNameEn
                   ).replace(/\s*\(.*\)\s*$/, "")}
                 </p>
-                <p className="text-[11px] text-zinc-400">{account.username}</p>
+                <p className="text-[11px] text-[var(--ui-muted)]">{account.username}</p>
               </div>
 
               <div className="flex shrink-0 items-center gap-2">
                 <span
                   className={
                     status.tone === "ok"
-                      ? "inline-flex items-center gap-1.5 truncate rounded-md border border-emerald-500/20 bg-emerald-500/10 px-2 py-1 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300"
+                      ? "inline-flex items-center gap-1.5 truncate rounded-full border border-emerald-500/20 bg-emerald-500/10 px-2.5 py-1 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300"
                       : status.tone === "bad"
-                        ? "inline-flex items-center gap-1.5 truncate rounded-md border border-rose-500/20 bg-rose-500/10 px-2 py-1 text-[11px] font-semibold text-rose-700 dark:text-rose-300"
-                        : "inline-flex items-center gap-1.5 truncate rounded-md border border-zinc-200 bg-zinc-50 px-2 py-1 text-[11px] font-medium text-zinc-600 dark:border-[var(--ui-line)] dark:bg-[var(--ui-surface)] dark:text-zinc-300"
+                        ? "inline-flex items-center gap-1.5 truncate rounded-full border border-rose-500/20 bg-rose-500/10 px-2.5 py-1 text-[11px] font-semibold text-rose-700 dark:text-rose-300"
+                        : "inline-flex items-center gap-1.5 truncate rounded-full border border-[var(--ui-line)] bg-[var(--ui-bg-muted)] px-2.5 py-1 text-[11px] font-medium text-zinc-600 dark:text-zinc-300"
                   }
                 >
                   {status.tone === "ok" ? (
@@ -347,7 +367,7 @@ function AppShell() {
               <a
                 href="/about"
                 aria-label={t("about.openAria")}
-                className="ui-btn hidden min-h-[32px] shrink-0 items-center gap-1.5 rounded-md border border-zinc-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-zinc-700 hover:bg-zinc-50 md:inline-flex dark:border-[var(--ui-line)] dark:bg-[var(--ui-surface)] dark:text-zinc-200 dark:hover:bg-[var(--ui-bg-muted)]"
+                className="ui-btn hidden min-h-[34px] shrink-0 items-center gap-1.5 rounded-lg border border-[var(--ui-line)] bg-[var(--ui-bg)] px-2.5 py-1 text-[11px] font-semibold text-zinc-700 hover:bg-zinc-100 md:inline-flex dark:bg-[var(--ui-bg-muted)] dark:text-zinc-200 dark:hover:bg-white/5"
               >
                 <Sparkles className="h-3.5 w-3.5 shrink-0" aria-hidden />
                 {t("app.nav.about")}
@@ -357,13 +377,13 @@ function AppShell() {
                 type="button"
                 onClick={openGuide}
                 aria-label={t("guide.openAria")}
-                className="ui-btn hidden min-h-[32px] shrink-0 items-center gap-1.5 rounded-md border border-brand/25 bg-brand-soft px-2.5 py-1 text-[11px] font-semibold text-brand hover:bg-brand/10 md:inline-flex dark:border-[color:var(--ui-brand)]/40 dark:bg-[var(--ui-brand-soft)] dark:text-[var(--ui-brand)] dark:hover:bg-[var(--ui-brand-soft)]"
+                className="ui-btn hidden min-h-[34px] shrink-0 items-center gap-1.5 rounded-lg border border-brand/20 bg-brand-soft px-2.5 py-1 text-[11px] font-semibold text-brand hover:bg-brand/10 md:inline-flex dark:border-[color:var(--ui-brand)]/35 dark:bg-[var(--ui-brand-soft)] dark:text-[var(--ui-brand)]"
               >
                 <BookOpen className="h-3.5 w-3.5 shrink-0" aria-hidden />
                 {t("app.nav.guide")}
               </button>
 
-              <details className="shrink-0 rounded-md border border-zinc-200 bg-white dark:border-[var(--ui-line)] dark:bg-[var(--ui-surface)]">
+              <details className="shrink-0 rounded-lg border border-[var(--ui-line)] bg-[var(--ui-bg)] dark:bg-[var(--ui-bg-muted)]">
                 <summary className="cursor-pointer list-none px-2.5 py-1.5 text-[11px] font-semibold text-zinc-500 marker:content-none [&::-webkit-details-marker]:hidden">
                   {t("app.advanced")}
                 </summary>
@@ -477,12 +497,15 @@ function AppShell() {
               <ScheduleDashboard
                 result={scheduleResult}
                 input={scheduleInput}
+                initialRequirementsText={savedRequirementsText}
+                initialRequirementsForm={savedRequirementsForm}
                 onExportExcel={exportExcel}
                 onExportPdf={exportPdf}
                 onSaveToDatabase={saveToDatabase}
                 savingToDatabase={dbSaving}
                 onReset={permissions.canUpload ? resetToUpload : undefined}
                 onResultChange={setScheduleResult}
+                onInputChange={setScheduleInput}
               />
             </DashboardErrorBoundary>
           ) : (

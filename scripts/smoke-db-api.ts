@@ -4,7 +4,7 @@
  * Run: npx tsx scripts/smoke-db-api.ts
  */
 import { generateSmallDataset } from "../lib/mockData";
-import { solveSchedule } from "../engine/solver";
+import { solveSchedule } from "../services/solveService";
 
 const BASE = process.env.APP_URL ?? "http://localhost:3000";
 

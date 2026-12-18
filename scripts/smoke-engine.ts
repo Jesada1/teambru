@@ -1,15 +1,15 @@
+import { runAlgorithmComparison } from "../services/algorithmService";
 import {
   generateLargeDataset,
   generateMediumDataset,
   generateSmallDataset,
-} from "../lib/mockData";
-import { runAlgorithmComparison } from "../lib/csp-engine";
+} from "../services/scenarioService";
 import {
   checkHardConstraints,
-  expandLessonDemands,
   solveNaiveGreedy,
   solveSchedule,
-} from "../engine/solver";
+} from "../services/solveService";
+import { expandLessonDemands } from "../engine/solver";
 import type { ScheduleInput, ScheduleResult } from "../types/schedule";
 
 const failures: string[] = [];

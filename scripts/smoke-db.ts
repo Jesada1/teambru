@@ -3,10 +3,14 @@
  * through the same persistence code the API uses, then read status back.
  * Run: npx tsx --env-file=.env scripts/smoke-db.ts
  */
-import { generateProvinceBriefV2Scenario } from "../lib/mockData";
-import { solveSchedule } from "../engine/solver";
-import { saveScheduleRun, getDatabaseStatus } from "../lib/persistSchedule";
-import { getPrisma } from "../lib/db";
+import { generateProvinceBriefV2Scenario } from "../services/scenarioService";
+import {
+  countAssignmentsByRunId,
+  disconnectPrisma,
+} from "../repositories/scheduleRepository";
+import { getDatabaseStatus } from "../services/dbStatusService";
+import { saveScheduleRun } from "../services/scheduleService";
+import { solveSchedule } from "../services/solveService";
 
 async function main() {
   const input = generateProvinceBriefV2Scenario();
@@ -23,16 +27,16 @@ async function main() {
   console.log("counts:", status.counts);
   console.log("latest run:", status.recentRuns?.[0]);
 
-  const stored = await getPrisma().scheduleAssignment.count({ where: { scheduleRunId: saved.runId } });
+  const stored = await countAssignmentsByRunId(saved.runId);
   if (stored !== result.assignments.length) {
     throw new Error(`Assignment mismatch: stored=${stored} expected=${result.assignments.length}`);
   }
   console.log("OK: stored assignment count matches solver output");
-  await getPrisma().$disconnect();
+  await disconnectPrisma();
 }
 
 main().catch(async (err) => {
   console.error("SMOKE FAILED:", err);
   process.exitCode = 1;
-  await getPrisma().$disconnect().catch(() => undefined);
+  await disconnectPrisma().catch(() => undefined);
 });
