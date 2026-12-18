@@ -58,7 +58,7 @@ const SEED_PRESETS = [42, 7, 123, 2026] as const;
 function AppShell() {
   const { t, lang } = useLanguage();
   const { pushToast } = useToast();
-  const { permissions, account, ready, isAuthenticated } = useDemoAuth();
+  const { permissions, account, user, ready, isAuthenticated } = useDemoAuth();
   const { theme, toggleTheme } = useTheme();
   const [view, setView] = useState<AppView>("upload");
   const [scheduleResult, setScheduleResult] = useState<ScheduleResult | null>(
@@ -310,14 +310,33 @@ function AppShell() {
                   {t("app.title")}
                 </p>
               </div>
-              <div className="hidden min-w-0 md:block">
-                <p className="text-sm font-semibold text-zinc-800 dark:text-zinc-100">
-                  {(lang === "th"
-                    ? account.displayNameTh
-                    : account.displayNameEn
-                  ).replace(/\s*\(.*\)\s*$/, "")}
-                </p>
-                <p className="text-[11px] text-[var(--ui-muted)]">{account.username}</p>
+              <div className="hidden min-w-0 items-center gap-2.5 md:flex">
+                <span className="relative flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-full bg-brand/15 text-xs font-bold text-brand ring-1 ring-brand/20">
+                  {user.avatarUrl ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img
+                      src={user.avatarUrl}
+                      alt=""
+                      className="h-full w-full object-cover"
+                    />
+                  ) : (
+                    (user.displayName || account.username).slice(0, 1).toUpperCase()
+                  )}
+                </span>
+                <div className="min-w-0">
+                  <p className="truncate text-sm font-semibold text-zinc-800 dark:text-zinc-100">
+                    {user.mode === "db"
+                      ? user.displayName
+                      : (lang === "th"
+                          ? account.displayNameTh
+                          : account.displayNameEn
+                        ).replace(/\s*\(.*\)\s*$/, "")}
+                  </p>
+                  <p className="truncate text-[11px] text-[var(--ui-muted)]">
+                    {user.username}
+                    {user.accountKind === "SYSTEM" ? " · system" : ""}
+                  </p>
+                </div>
               </div>
 
               <div className="flex shrink-0 items-center gap-2">

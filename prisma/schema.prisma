@@ -29,6 +29,36 @@ enum ConstraintSeverity {
   SOFT
 }
 
+/// Login role shown in the app (maps to DemoRole permissions).
+enum AppRole {
+  ADMIN
+  TEACHER
+  STUDENT
+}
+
+/// Checklist: separate system ops from business academic admin.
+enum AccountKind {
+  SYSTEM
+  BUSINESS
+}
+
+model User {
+  id           String      @id @default(cuid())
+  username     String      @unique
+  passwordHash String
+  displayName  String
+  role         AppRole
+  /// SYSTEM = admin-system (ops); BUSINESS = admin-business / teacher / student
+  accountKind  AccountKind @default(BUSINESS)
+  /// Profile photo stored as WebP bytes (server validates header + size).
+  avatarWebp   Bytes?
+  createdAt    DateTime    @default(now())
+  updatedAt    DateTime    @updatedAt
+
+  @@index([role])
+  @@index([accountKind])
+}
+
 model Teacher {
   id                String   @id
   name              String

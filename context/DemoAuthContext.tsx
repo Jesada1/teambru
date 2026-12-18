@@ -9,8 +9,14 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import {
+  permissionsFor,
+  type DemoPermissions,
+  type DemoRole,
+} from "../types/auth";
 
-export type DemoRole = "admin" | "teacher" | "student";
+export type { DemoRole, DemoPermissions };
+export { permissionsFor };
 
 export type DemoAccount = {
   role: DemoRole;
@@ -48,52 +54,18 @@ export const DEMO_PASSWORD = "demo1234";
 
 const STORAGE_KEY = "teambru_demo_auth_v1";
 
-export type DemoPermissions = {
-  canUpload: boolean;
-  canEditSchedule: boolean;
-  canRunAgent: boolean;
-  canRunBenchmark: boolean;
-  canExport: boolean;
-  canUpdateAvailability: boolean;
-  forcedView: "student" | null;
+type AuthMode = "demo" | "db";
+
+type StoredAuth = {
+  role: DemoRole;
+  authenticated: true;
+  mode?: AuthMode;
+  userId?: string;
+  username?: string;
+  displayName?: string;
+  avatarUrl?: string | null;
+  accountKind?: "SYSTEM" | "BUSINESS";
 };
-
-function permissionsFor(role: DemoRole): DemoPermissions {
-  switch (role) {
-    case "admin":
-      return {
-        canUpload: true,
-        canEditSchedule: true,
-        canRunAgent: true,
-        canRunBenchmark: true,
-        canExport: true,
-        canUpdateAvailability: true,
-        forcedView: null,
-      };
-    case "teacher":
-      return {
-        canUpload: false,
-        canEditSchedule: false,
-        canRunAgent: false,
-        canRunBenchmark: false,
-        canExport: true,
-        canUpdateAvailability: true,
-        forcedView: null,
-      };
-    case "student":
-      return {
-        canUpload: false,
-        canEditSchedule: false,
-        canRunAgent: false,
-        canRunBenchmark: false,
-        canExport: true,
-        canUpdateAvailability: false,
-        forcedView: "student",
-      };
-  }
-}
-
-type StoredAuth = { role: DemoRole; authenticated: true };
 
 function parseStoredAuth(raw: string | null): StoredAuth | null {
   if (!raw) return null;
@@ -105,7 +77,16 @@ function parseStoredAuth(raw: string | null): StoredAuth | null {
         parsed.role === "teacher" ||
         parsed.role === "student")
     ) {
-      return { role: parsed.role, authenticated: true };
+      return {
+        role: parsed.role,
+        authenticated: true,
+        mode: parsed.mode === "db" ? "db" : "demo",
+        userId: parsed.userId,
+        username: parsed.username,
+        displayName: parsed.displayName,
+        avatarUrl: parsed.avatarUrl ?? null,
+        accountKind: parsed.accountKind,
+      };
     }
   } catch {
     /* ignore corrupt storage */
@@ -113,10 +94,6 @@ function parseStoredAuth(raw: string | null): StoredAuth | null {
   return null;
 }
 
-/**
- * localStorage so login survives new tabs (/guide opened in another tab).
- * Migrates legacy sessionStorage entries once.
- */
 function readStoredAuth(): StoredAuth | null {
   if (typeof window === "undefined") return null;
   const fromLocal = parseStoredAuth(window.localStorage.getItem(STORAGE_KEY));
@@ -126,69 +103,190 @@ function readStoredAuth(): StoredAuth | null {
     window.sessionStorage.getItem(STORAGE_KEY)
   );
   if (fromSession) {
-    writeStoredAuth(fromSession.role);
+    writeStoredAuth(fromSession);
     window.sessionStorage.removeItem(STORAGE_KEY);
     return fromSession;
   }
   return null;
 }
 
-function writeStoredAuth(role: DemoRole | null) {
+function writeStoredAuth(auth: StoredAuth | null) {
   if (typeof window === "undefined") return;
   try {
     window.sessionStorage.removeItem(STORAGE_KEY);
   } catch {
     /* ignore */
   }
-  if (!role) {
+  if (!auth) {
     window.localStorage.removeItem(STORAGE_KEY);
     return;
   }
-  const payload: StoredAuth = { role, authenticated: true };
-  window.localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
+  window.localStorage.setItem(STORAGE_KEY, JSON.stringify(auth));
 }
 
+export type SessionUserPayload = {
+  id: string;
+  username: string;
+  displayName: string;
+  role: DemoRole;
+  accountKind?: "SYSTEM" | "BUSINESS";
+  avatarUrl?: string | null;
+};
+
 export type LoginResult =
-  | { ok: true }
-  | { ok: false; code: "BAD_CREDENTIALS" | "ROLE_MISMATCH" };
+  | { ok: true; mode: AuthMode; user?: SessionUserPayload }
+  | {
+      ok: false;
+      code:
+        | "BAD_CREDENTIALS"
+        | "ROLE_MISMATCH"
+        | "USERNAME_TAKEN"
+        | "INVALID_INPUT"
+        | "DB_NOT_CONFIGURED"
+        | "ERROR";
+    };
+
+export type AuthUser = {
+  id: string | null;
+  username: string;
+  displayName: string;
+  role: DemoRole;
+  accountKind: "SYSTEM" | "BUSINESS";
+  avatarUrl: string | null;
+  mode: AuthMode;
+};
 
 type DemoAuthContextValue = {
   ready: boolean;
   isAuthenticated: boolean;
   role: DemoRole;
   account: DemoAccount;
+  user: AuthUser;
   permissions: DemoPermissions;
   setRole: (role: DemoRole) => void;
+  /** Demo-only login (client). Prefer loginAsync when DB is available. */
   login: (username: string, password: string, role: DemoRole) => LoginResult;
+  loginAsync: (
+    username: string,
+    password: string,
+    role: DemoRole,
+    options?: { apply?: boolean }
+  ) => Promise<LoginResult>;
+  registerAsync: (
+    input: {
+      username: string;
+      password: string;
+      displayName: string;
+      role: DemoRole;
+      accountKind?: "SYSTEM" | "BUSINESS";
+    },
+    options?: { apply?: boolean }
+  ) => Promise<LoginResult>;
+  /** Apply a successful DB/demo session after boot animation. */
+  establishSession: (payload: SessionUserPayload | { mode: "demo"; role: DemoRole }) => void;
+  uploadAvatarAsync: (webpDataUrl: string) => Promise<{ ok: boolean; avatarUrl?: string; error?: string }>;
   logout: () => void;
 };
 
 const DemoAuthContext = createContext<DemoAuthContextValue | null>(null);
 
+function demoAccountAsUser(role: DemoRole): AuthUser {
+  const account = DEMO_ACCOUNTS[role];
+  return {
+    id: null,
+    username: account.username,
+    displayName: account.displayNameTh,
+    role,
+    accountKind: "BUSINESS",
+    avatarUrl: null,
+    mode: "demo",
+  };
+}
+
 export function DemoAuthProvider({ children }: { children: ReactNode }) {
   const [ready, setReady] = useState(false);
   const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [role, setRoleState] = useState<DemoRole>("admin");
+  const [user, setUser] = useState<AuthUser>(demoAccountAsUser("admin"));
 
   useEffect(() => {
     const stored = readStoredAuth();
     if (stored) {
       setRoleState(stored.role);
       setIsAuthenticated(true);
+      if (stored.mode === "db" && stored.userId) {
+        setUser({
+          id: stored.userId,
+          username: stored.username ?? DEMO_ACCOUNTS[stored.role].username,
+          displayName:
+            stored.displayName ?? DEMO_ACCOUNTS[stored.role].displayNameTh,
+          role: stored.role,
+          accountKind: stored.accountKind ?? "BUSINESS",
+          avatarUrl: stored.avatarUrl ?? null,
+          mode: "db",
+        });
+        void fetch("/api/auth/me", { credentials: "include" })
+          .then(async (res) => {
+            if (!res.ok) return;
+            const data = (await res.json()) as {
+              user?: {
+                id: string;
+                username: string;
+                displayName: string;
+                role: DemoRole;
+                accountKind?: "SYSTEM" | "BUSINESS";
+                avatarUrl?: string | null;
+              };
+            };
+            if (!data.user) return;
+            const next: AuthUser = {
+              id: data.user.id,
+              username: data.user.username,
+              displayName: data.user.displayName,
+              role: data.user.role,
+              accountKind: data.user.accountKind ?? "BUSINESS",
+              avatarUrl: data.user.avatarUrl ?? null,
+              mode: "db",
+            };
+            setUser(next);
+            setRoleState(next.role);
+            writeStoredAuth({
+              authenticated: true,
+              role: next.role,
+              mode: "db",
+              userId: next.id ?? undefined,
+              username: next.username,
+              displayName: next.displayName,
+              avatarUrl: next.avatarUrl,
+              accountKind: next.accountKind,
+            });
+          })
+          .catch(() => {
+            /* keep cached profile */
+          });
+      } else {
+        setUser(demoAccountAsUser(stored.role));
+      }
     }
     setReady(true);
   }, []);
 
   const setRole = useCallback((next: DemoRole) => {
     setRoleState(next);
-    writeStoredAuth(next);
+    const demoUser = demoAccountAsUser(next);
+    setUser(demoUser);
     setIsAuthenticated(true);
+    writeStoredAuth({
+      authenticated: true,
+      role: next,
+      mode: "demo",
+    });
   }, []);
 
   const login = useCallback(
     (username: string, password: string, selectedRole: DemoRole): LoginResult => {
       const account = DEMO_ACCOUNTS[selectedRole];
-      const user = username.trim().toLowerCase();
+      const userName = username.trim().toLowerCase();
       const pass = password.trim();
 
       if (pass !== DEMO_PASSWORD) {
@@ -196,7 +294,7 @@ export function DemoAuthProvider({ children }: { children: ReactNode }) {
       }
 
       const matched = (Object.values(DEMO_ACCOUNTS) as DemoAccount[]).find(
-        (a) => a.username.toLowerCase() === user
+        (a) => a.username.toLowerCase() === userName
       );
       if (!matched) {
         return { ok: false, code: "BAD_CREDENTIALS" };
@@ -204,20 +302,234 @@ export function DemoAuthProvider({ children }: { children: ReactNode }) {
       if (matched.role !== selectedRole) {
         return { ok: false, code: "ROLE_MISMATCH" };
       }
-      if (user !== account.username.toLowerCase()) {
+      if (userName !== account.username.toLowerCase()) {
         return { ok: false, code: "BAD_CREDENTIALS" };
       }
 
       setRoleState(selectedRole);
+      setUser(demoAccountAsUser(selectedRole));
       setIsAuthenticated(true);
-      writeStoredAuth(selectedRole);
-      return { ok: true };
+      writeStoredAuth({ authenticated: true, role: selectedRole, mode: "demo" });
+      return { ok: true, mode: "demo" };
+    },
+    []
+  );
+
+  const applyDbUser = useCallback(
+    (payload: {
+      id: string;
+      username: string;
+      displayName: string;
+      role: DemoRole;
+      accountKind?: "SYSTEM" | "BUSINESS";
+      avatarUrl?: string | null;
+    }) => {
+      const next: AuthUser = {
+        id: payload.id,
+        username: payload.username,
+        displayName: payload.displayName,
+        role: payload.role,
+        accountKind: payload.accountKind ?? "BUSINESS",
+        avatarUrl: payload.avatarUrl ?? null,
+        mode: "db",
+      };
+      setUser(next);
+      setRoleState(next.role);
+      setIsAuthenticated(true);
+      writeStoredAuth({
+        authenticated: true,
+        role: next.role,
+        mode: "db",
+        userId: next.id ?? undefined,
+        username: next.username,
+        displayName: next.displayName,
+        avatarUrl: next.avatarUrl,
+        accountKind: next.accountKind,
+      });
+    },
+    []
+  );
+
+  const establishSession = useCallback(
+    (payload: SessionUserPayload | { mode: "demo"; role: DemoRole }) => {
+      if ("mode" in payload && payload.mode === "demo") {
+        setRoleState(payload.role);
+        setUser(demoAccountAsUser(payload.role));
+        setIsAuthenticated(true);
+        writeStoredAuth({
+          authenticated: true,
+          role: payload.role,
+          mode: "demo",
+        });
+        return;
+      }
+      applyDbUser(payload as SessionUserPayload);
+    },
+    [applyDbUser]
+  );
+
+  const loginAsync = useCallback(
+    async (
+      username: string,
+      password: string,
+      selectedRole: DemoRole,
+      options?: { apply?: boolean }
+    ): Promise<LoginResult> => {
+      const apply = options?.apply !== false;
+      try {
+        const res = await fetch("/api/auth/login", {
+          method: "POST",
+          credentials: "include",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ username, password }),
+        });
+        if (res.status === 503) {
+          const demo = login(username, password, selectedRole);
+          if (demo.ok && !apply) {
+            // undo demo apply from login(); caller will establish later
+            setIsAuthenticated(false);
+            writeStoredAuth(null);
+            return { ok: true, mode: "demo", user: undefined };
+          }
+          return demo;
+        }
+        const data = (await res.json()) as {
+          error?: string;
+          user?: SessionUserPayload;
+        };
+        if (!res.ok || !data.user) {
+          if (data.error === "DB_NOT_CONFIGURED") {
+            const demo = login(username, password, selectedRole);
+            if (demo.ok && !apply) {
+              setIsAuthenticated(false);
+              writeStoredAuth(null);
+              return { ok: true, mode: "demo" };
+            }
+            return demo;
+          }
+          return {
+            ok: false,
+            code:
+              data.error === "BAD_CREDENTIALS"
+                ? "BAD_CREDENTIALS"
+                : data.error === "INVALID_INPUT"
+                  ? "INVALID_INPUT"
+                  : "ERROR",
+          };
+        }
+        if (data.user.role !== selectedRole) {
+          return { ok: false, code: "ROLE_MISMATCH" };
+        }
+        if (apply) applyDbUser(data.user);
+        return { ok: true, mode: "db", user: data.user };
+      } catch {
+        const demo = login(username, password, selectedRole);
+        if (demo.ok && !apply) {
+          setIsAuthenticated(false);
+          writeStoredAuth(null);
+          return { ok: true, mode: "demo" };
+        }
+        return demo;
+      }
+    },
+    [applyDbUser, login]
+  );
+
+  const registerAsync = useCallback(
+    async (
+      input: {
+        username: string;
+        password: string;
+        displayName: string;
+        role: DemoRole;
+        accountKind?: "SYSTEM" | "BUSINESS";
+      },
+      options?: { apply?: boolean }
+    ): Promise<LoginResult> => {
+      const apply = options?.apply !== false;
+      try {
+        const res = await fetch("/api/auth/register", {
+          method: "POST",
+          credentials: "include",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(input),
+        });
+        const data = (await res.json()) as {
+          error?: string;
+          user?: SessionUserPayload;
+        };
+        if (!res.ok || !data.user) {
+          return {
+            ok: false,
+            code:
+              data.error === "USERNAME_TAKEN"
+                ? "USERNAME_TAKEN"
+                : data.error === "DB_NOT_CONFIGURED"
+                  ? "DB_NOT_CONFIGURED"
+                  : data.error === "INVALID_INPUT"
+                    ? "INVALID_INPUT"
+                    : "ERROR",
+          };
+        }
+        if (apply) applyDbUser(data.user);
+        return { ok: true, mode: "db", user: data.user };
+      } catch {
+        return { ok: false, code: "ERROR" };
+      }
+    },
+    [applyDbUser]
+  );
+
+  const uploadAvatarAsync = useCallback(
+    async (webpDataUrl: string) => {
+      try {
+        const res = await fetch("/api/auth/avatar", {
+          method: "POST",
+          credentials: "include",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ webpBase64: webpDataUrl }),
+        });
+        const data = (await res.json()) as {
+          ok?: boolean;
+          avatarUrl?: string;
+          error?: string;
+        };
+        if (!res.ok || !data.avatarUrl) {
+          return { ok: false, error: data.error ?? "ERROR" };
+        }
+        setUser((prev) => {
+          if (!prev.id && prev.mode !== "db") return prev;
+          const next = { ...prev, avatarUrl: data.avatarUrl ?? null };
+          if (prev.mode === "db" && prev.id) {
+            writeStoredAuth({
+              authenticated: true,
+              role: next.role,
+              mode: "db",
+              userId: next.id ?? undefined,
+              username: next.username,
+              displayName: next.displayName,
+              avatarUrl: next.avatarUrl,
+              accountKind: next.accountKind,
+            });
+          }
+          return next;
+        });
+        return { ok: true, avatarUrl: data.avatarUrl };
+      } catch {
+        return { ok: false, error: "ERROR" };
+      }
     },
     []
   );
 
   const logout = useCallback(() => {
+    void fetch("/api/auth/logout", {
+      method: "POST",
+      credentials: "include",
+    }).catch(() => undefined);
     setIsAuthenticated(false);
+    setUser(demoAccountAsUser("admin"));
+    setRoleState("admin");
     writeStoredAuth(null);
   }, []);
 
@@ -228,12 +540,29 @@ export function DemoAuthProvider({ children }: { children: ReactNode }) {
       isAuthenticated,
       role,
       account,
+      user,
       permissions: permissionsFor(role),
       setRole,
       login,
+      loginAsync,
+      registerAsync,
+      establishSession,
+      uploadAvatarAsync,
       logout,
     };
-  }, [ready, isAuthenticated, role, setRole, login, logout]);
+  }, [
+    ready,
+    isAuthenticated,
+    role,
+    user,
+    setRole,
+    login,
+    loginAsync,
+    registerAsync,
+    establishSession,
+    uploadAvatarAsync,
+    logout,
+  ]);
 
   return (
     <DemoAuthContext.Provider value={value}>{children}</DemoAuthContext.Provider>

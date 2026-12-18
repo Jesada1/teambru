@@ -6,6 +6,7 @@ import {
   Eye,
   EyeOff,
   GraduationCap,
+  ImagePlus,
   Loader2,
   Moon,
   Shield,
@@ -23,6 +24,7 @@ import {
   useLanguage,
 } from "../context/LanguageContext";
 import { useTheme } from "../context/ThemeContext";
+import { fileToWebpDataUrl } from "../lib/clientImageToWebp";
 import { LoginBootSequence } from "./LoginBootSequence";
 import type { TranslationKey } from "../lib/i18n";
 
@@ -40,81 +42,175 @@ const JOURNEY_STEPS: { n: number; key: TranslationKey }[] = [
   { n: 3, key: "login.step3" },
 ];
 
+type AuthTab = "login" | "register";
+
 export function LoginPage() {
   const { t, lang } = useLanguage();
   const { theme, toggleTheme } = useTheme();
-  const { login } = useDemoAuth();
+  const { loginAsync, registerAsync, uploadAvatarAsync, establishSession } =
+    useDemoAuth();
 
+  const [tab, setTab] = useState<AuthTab>("login");
   const [role, setRole] = useState<DemoRole>("admin");
   const [username, setUsername] = useState(DEMO_ACCOUNTS.admin.username);
+  const [displayName, setDisplayName] = useState("");
   const [password, setPassword] = useState("");
+  const [accountKind, setAccountKind] = useState<"BUSINESS" | "SYSTEM">(
+    "BUSINESS"
+  );
+  const [avatarPreview, setAvatarPreview] = useState<string | null>(null);
+  const [avatarWebp, setAvatarWebp] = useState<string | null>(null);
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [booting, setBooting] = useState(false);
   const [pendingRole, setPendingRole] = useState<DemoRole>("admin");
+  const [pendingName, setPendingName] = useState("");
+  const [pendingSession, setPendingSession] = useState<
+    | { mode: "demo"; role: DemoRole }
+    | {
+        mode: "db";
+        user: {
+          id: string;
+          username: string;
+          displayName: string;
+          role: DemoRole;
+          accountKind?: "SYSTEM" | "BUSINESS";
+          avatarUrl?: string | null;
+        };
+      }
+    | null
+  >(null);
 
   const activeStep = busy ? 3 : password.trim().length > 0 ? 2 : 1;
 
   useEffect(() => {
-    setUsername(DEMO_ACCOUNTS[role].username);
+    if (tab === "login") {
+      setUsername(DEMO_ACCOUNTS[role].username);
+    }
     setError(null);
-  }, [role]);
+  }, [role, tab]);
 
   const roleLabel = useMemo(() => {
     const account = DEMO_ACCOUNTS[role];
     return lang === "th" ? account.displayNameTh : account.displayNameEn;
   }, [role, lang]);
 
-  const pendingDisplayName = useMemo(() => {
-    const account = DEMO_ACCOUNTS[pendingRole];
-    return lang === "th" ? account.displayNameTh : account.displayNameEn;
-  }, [pendingRole, lang]);
-
   const finishBoot = useCallback(() => {
-    login(
-      DEMO_ACCOUNTS[pendingRole].username,
-      DEMO_PASSWORD,
-      pendingRole
-    );
-  }, [login, pendingRole]);
+    if (!pendingSession) return;
+    if (pendingSession.mode === "demo") {
+      establishSession({ mode: "demo", role: pendingSession.role });
+      return;
+    }
+    establishSession(pendingSession.user);
+  }, [establishSession, pendingSession]);
 
-  const validateAndBoot = (e?: React.FormEvent) => {
+  const onAvatarPick = async (file: File | null) => {
+    if (!file) {
+      setAvatarPreview(null);
+      setAvatarWebp(null);
+      return;
+    }
+    try {
+      const webp = await fileToWebpDataUrl(file);
+      setAvatarWebp(webp);
+      setAvatarPreview(webp);
+      setError(null);
+    } catch (err) {
+      const code = err instanceof Error ? err.message : "ERROR";
+      setError(
+        code === "IMAGE_TOO_LARGE"
+          ? t("auth.avatarTooLarge")
+          : code === "WEBP_UNSUPPORTED"
+            ? t("auth.avatarWebpUnsupported")
+            : t("auth.avatarInvalid")
+      );
+      setAvatarPreview(null);
+      setAvatarWebp(null);
+    }
+  };
+
+  const validateAndBoot = async (e?: React.FormEvent) => {
     e?.preventDefault();
     setError(null);
     setBusy(true);
 
-    const user = username.trim().toLowerCase();
-    const pass = (password || DEMO_PASSWORD).trim();
-    const account = DEMO_ACCOUNTS[role];
-
-    if (pass !== DEMO_PASSWORD) {
+    if (tab === "register") {
+      const result = await registerAsync(
+        {
+          username,
+          password,
+          displayName: displayName.trim() || username.trim(),
+          role,
+          accountKind: role === "admin" ? accountKind : "BUSINESS",
+        },
+        { apply: false }
+      );
+      if (!result.ok || !result.user) {
+        setBusy(false);
+        setError(
+          result.ok === false && result.code === "USERNAME_TAKEN"
+            ? t("auth.errorUsernameTaken")
+            : result.ok === false && result.code === "DB_NOT_CONFIGURED"
+              ? t("auth.errorDb")
+              : result.ok === false && result.code === "INVALID_INPUT"
+                ? t("auth.errorInvalid")
+                : t("login.errorCreds")
+        );
+        return;
+      }
+      let avatarUrl = result.user.avatarUrl ?? null;
+      if (avatarWebp) {
+        const up = await uploadAvatarAsync(avatarWebp);
+        if (up.ok && up.avatarUrl) avatarUrl = up.avatarUrl;
+      }
+      setPendingSession({
+        mode: "db",
+        user: { ...result.user, avatarUrl },
+      });
+      setPendingRole(role);
+      setPendingName(displayName.trim() || username.trim());
+      setBooting(true);
       setBusy(false);
-      setError(t("login.errorCreds"));
       return;
     }
-    if (user !== account.username.toLowerCase()) {
-      const matched = (
-        Object.values(DEMO_ACCOUNTS) as Array<(typeof DEMO_ACCOUNTS)[DemoRole]>
-      ).find((a) => a.username.toLowerCase() === user);
+
+    const result = await loginAsync(
+      username,
+      password || DEMO_PASSWORD,
+      role,
+      { apply: false }
+    );
+    if (!result.ok) {
       setBusy(false);
       setError(
-        matched && matched.role !== role
+        result.code === "ROLE_MISMATCH"
           ? t("login.errorRole")
           : t("login.errorCreds")
       );
       return;
     }
-
+    if (result.mode === "db" && result.user) {
+      setPendingSession({ mode: "db", user: result.user });
+      setPendingName(result.user.displayName);
+    } else {
+      setPendingSession({ mode: "demo", role });
+      setPendingName(
+        lang === "th"
+          ? DEMO_ACCOUNTS[role].displayNameTh
+          : DEMO_ACCOUNTS[role].displayNameEn
+      );
+    }
     setPendingRole(role);
     setBooting(true);
+    setBusy(false);
   };
 
   if (booting) {
     return (
       <LoginBootSequence
         role={pendingRole}
-        displayName={pendingDisplayName}
+        displayName={pendingName || roleLabel}
         onDone={finishBoot}
       />
     );
@@ -122,7 +218,6 @@ export function LoginPage() {
 
   return (
     <div data-hero="" className="login-shell relative grid min-h-dvh lg:grid-cols-2">
-      {/* Full-height brand pane — compact on phones so the form stays above the fold */}
       <aside className="login-brand relative flex flex-col justify-between px-5 py-5 text-white pt-safe sm:px-10 sm:py-10 lg:px-14 lg:py-12">
         <div className="login-brand__grid pointer-events-none absolute inset-0" aria-hidden />
 
@@ -202,7 +297,6 @@ export function LoginPage() {
         </div>
       </aside>
 
-      {/* Full-height form pane */}
       <section className="relative flex flex-col bg-[var(--ui-bg)] px-4 py-5 text-[var(--ui-ink)] pb-safe sm:px-10 sm:py-8 lg:px-14 lg:py-10">
         <div className="mb-5 flex items-center justify-end gap-2 sm:mb-6 lg:mb-8">
           <LanguageSwitcher />
@@ -225,16 +319,41 @@ export function LoginPage() {
             data-hero-item=""
             className="font-display text-xl font-semibold tracking-tight text-slate-900 dark:text-slate-50 sm:text-3xl"
           >
-            {t("login.formTitle")}
+            {tab === "register" ? t("auth.registerTitle") : t("login.formTitle")}
           </h2>
           <p
             data-hero-item=""
             className="mt-2 text-sm leading-relaxed text-slate-500 dark:text-slate-400"
           >
-            {t("login.hint")}
+            {tab === "register" ? t("auth.registerHint") : t("login.hint")}
           </p>
 
-          <form className="mt-6 flex flex-col sm:mt-8" onSubmit={validateAndBoot}>
+          <div className="mt-4 grid grid-cols-2 gap-1 rounded border border-slate-200 bg-[var(--ui-bg-muted)] p-1 dark:border-slate-700">
+            <button
+              type="button"
+              onClick={() => setTab("login")}
+              className={
+                tab === "login"
+                  ? "rounded bg-white px-3 py-2 text-sm font-semibold text-slate-900 shadow-sm dark:bg-zinc-900 dark:text-zinc-50"
+                  : "rounded px-3 py-2 text-sm font-medium text-slate-500"
+              }
+            >
+              {t("auth.tabLogin")}
+            </button>
+            <button
+              type="button"
+              onClick={() => setTab("register")}
+              className={
+                tab === "register"
+                  ? "rounded bg-white px-3 py-2 text-sm font-semibold text-slate-900 shadow-sm dark:bg-zinc-900 dark:text-zinc-50"
+                  : "rounded px-3 py-2 text-sm font-medium text-slate-500"
+              }
+            >
+              {t("auth.tabRegister")}
+            </button>
+          </div>
+
+          <form className="mt-6 flex flex-col sm:mt-8" onSubmit={(e) => void validateAndBoot(e)}>
             <fieldset className="mb-5">
               <legend className="mb-2.5 text-sm font-semibold text-slate-800 dark:text-slate-100">
                 {t("login.step1")}
@@ -243,7 +362,6 @@ export function LoginPage() {
                 {ROLE_ORDER.map((r) => {
                   const active = role === r;
                   const Icon = ROLE_ICON[r];
-                  const account = DEMO_ACCOUNTS[r];
                   const label =
                     r === "admin"
                       ? t("login.role.admin")
@@ -256,11 +374,6 @@ export function LoginPage() {
                       type="button"
                       onClick={() => setRole(r)}
                       disabled={busy}
-                      title={
-                        lang === "th"
-                          ? account.displayNameTh
-                          : account.displayNameEn
-                      }
                       className={
                         active
                           ? "flex min-h-[72px] cursor-pointer flex-col items-center justify-center gap-1.5 rounded border border-brand bg-brand-soft px-1.5 py-2 text-center touch-manipulation dark:border-sky-400/60 sm:min-h-[80px] sm:py-2.5"
@@ -291,6 +404,54 @@ export function LoginPage() {
               </div>
             </fieldset>
 
+            {tab === "register" && role === "admin" ? (
+              <fieldset className="mb-4">
+                <legend className="mb-2 text-sm font-semibold text-slate-800 dark:text-slate-100">
+                  {t("auth.accountKind")}
+                </legend>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setAccountKind("BUSINESS")}
+                    className={
+                      accountKind === "BUSINESS"
+                        ? "rounded border border-brand bg-brand-soft px-3 py-2 text-left text-xs font-semibold text-brand"
+                        : "rounded border border-slate-300 px-3 py-2 text-left text-xs text-slate-600 dark:border-slate-600"
+                    }
+                  >
+                    {t("auth.kindBusiness")}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setAccountKind("SYSTEM")}
+                    className={
+                      accountKind === "SYSTEM"
+                        ? "rounded border border-brand bg-brand-soft px-3 py-2 text-left text-xs font-semibold text-brand"
+                        : "rounded border border-slate-300 px-3 py-2 text-left text-xs text-slate-600 dark:border-slate-600"
+                    }
+                  >
+                    {t("auth.kindSystem")}
+                  </button>
+                </div>
+              </fieldset>
+            ) : null}
+
+            {tab === "register" ? (
+              <label className="mb-4 block">
+                <span className="mb-1.5 block text-sm font-semibold text-slate-800 dark:text-slate-100">
+                  {t("auth.displayName")}
+                </span>
+                <input
+                  type="text"
+                  value={displayName}
+                  onChange={(e) => setDisplayName(e.target.value)}
+                  disabled={busy}
+                  maxLength={80}
+                  className="login-field min-h-[46px] w-full rounded px-3.5 text-sm outline-none disabled:opacity-60"
+                />
+              </label>
+            ) : null}
+
             <label className="mb-4 block">
               <span className="mb-1.5 block text-sm font-semibold text-slate-800 dark:text-slate-100">
                 {t("login.username")}
@@ -312,10 +473,16 @@ export function LoginPage() {
               <div className="relative">
                 <input
                   type={showPassword ? "text" : "password"}
-                  autoComplete="current-password"
+                  autoComplete={
+                    tab === "register" ? "new-password" : "current-password"
+                  }
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  placeholder={t("login.passwordPlaceholder")}
+                  placeholder={
+                    tab === "register"
+                      ? t("auth.passwordPlaceholder")
+                      : t("login.passwordPlaceholder")
+                  }
                   disabled={busy}
                   className="login-field min-h-[46px] w-full rounded px-3.5 pr-11 text-sm outline-none disabled:opacity-60"
                 />
@@ -333,17 +500,53 @@ export function LoginPage() {
                 </button>
               </div>
               <span className="mt-1.5 block text-xs leading-relaxed text-slate-400">
-                {t("login.passwordHelp")}
+                {tab === "register"
+                  ? t("auth.passwordHelp")
+                  : t("login.passwordHelp")}
               </span>
             </label>
 
-            <p className="mb-4 rounded border border-dashed border-slate-300 bg-[var(--ui-bg-muted)] px-3 py-2.5 text-xs leading-relaxed text-slate-600 dark:border-slate-600 dark:text-slate-400">
-              {t("login.demoHint", {
-                role: roleLabel,
-                user: DEMO_ACCOUNTS[role].username,
-                pass: DEMO_PASSWORD,
-              })}
-            </p>
+            {tab === "register" ? (
+              <label className="mb-4 mt-3 flex cursor-pointer items-center gap-3 rounded border border-dashed border-slate-300 bg-[var(--ui-bg-muted)] px-3 py-3 dark:border-slate-600">
+                <span className="relative flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-full bg-slate-200 dark:bg-slate-800">
+                  {avatarPreview ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img
+                      src={avatarPreview}
+                      alt=""
+                      className="h-full w-full object-cover"
+                    />
+                  ) : (
+                    <ImagePlus className="h-5 w-5 text-slate-500" />
+                  )}
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block text-sm font-semibold text-slate-800 dark:text-slate-100">
+                    {t("auth.avatar")}
+                  </span>
+                  <span className="mt-0.5 block text-xs text-slate-500">
+                    {t("auth.avatarHint")}
+                  </span>
+                </span>
+                <input
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp,image/gif"
+                  className="sr-only"
+                  disabled={busy}
+                  onChange={(e) =>
+                    void onAvatarPick(e.target.files?.[0] ?? null)
+                  }
+                />
+              </label>
+            ) : (
+              <p className="mb-4 rounded border border-dashed border-slate-300 bg-[var(--ui-bg-muted)] px-3 py-2.5 text-xs leading-relaxed text-slate-600 dark:border-slate-600 dark:text-slate-400">
+                {t("login.demoHint", {
+                  role: roleLabel,
+                  user: DEMO_ACCOUNTS[role].username,
+                  pass: DEMO_PASSWORD,
+                })}
+              </p>
+            )}
 
             {error ? (
               <p
@@ -364,6 +567,8 @@ export function LoginPage() {
                   <Loader2 className="h-4 w-4 animate-spin" />
                   {t("login.busy")}
                 </>
+              ) : tab === "register" ? (
+                t("auth.registerSubmit")
               ) : (
                 t("login.submit")
               )}
